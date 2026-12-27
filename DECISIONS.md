@@ -295,3 +295,18 @@ samples, which have not been supplied yet.
 - **Header layouts marked "to verify"** (Isatis, Leapfrog, Datamine IJK order) need real
   export samples.
 - **Rotated models** are not supported yet (decision 26).
+- **Idea, on hold: read Datamine `.dm` block models directly** (raised 26 Dec 2026). Revisit
+  only if there is sign-off to keep working on the tool. Not started.
+    - Today the tool reads CSV only, so `.dm` models have to be exported to CSV first.
+    - Preferred approach: add a `.dm` reader to the tool, so no Datamine licence is needed to
+      run it. The settings file would point at the `.dm` file in place of the CSV.
+    - Fallback: a script that uses a licensed Studio RM to do the reading (Windows only).
+    - Needed first: a real `.dm` model (to be provided) and a CSV export of the same model, so
+      every value can be compared. Keep both outside this project folder, because the
+      repository is public.
+    - To check when building: the older and the extended precision versions of the file, and
+      values stored once in the file header (such as the model origin) rather than on each row.
+    - Newer `.dmx` files are left out at first. Export those to CSV.
+    - Possible reference: the converter in
+      <https://github.com/matthew-nimmo/mining-ds-toolkit> (written in Go, says it needs no
+      licence). Its code has not been looked at.
