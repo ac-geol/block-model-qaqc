@@ -54,7 +54,6 @@ if TYPE_CHECKING:
 
 FloatArray = npt.NDArray[np.float64]
 INDEX_EPS = 1e-6
-SUBBLOCK_SUPPORT_SHARE = 0.05
 
 
 class GridError(ValueError):
@@ -367,8 +366,8 @@ def setup_grid(ctx: AuditContext) -> GridInfo:
         ctx.warn(
             "error",
             "grid",
-            f"{int(no_coords.sum()):,} block(s) have no X, Y or Z value and are left out of the "
-            "grid checks.",
+            f"{int(no_coords.sum()):,} block(s) have no X, Y or Z value and cannot be placed "
+            "in the model grid.",
         )
 
     grid = GridInfo(

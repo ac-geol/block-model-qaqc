@@ -74,7 +74,7 @@ def _expected_schema(m):
 @pytest.mark.parametrize(("kind", "style"), CASES)
 @pytest.mark.parametrize("rotation", [0.0, 30.0])
 def test_synthetic_styles_resolve(kind, style, rotation):
-    m = make_model(kind, rotation_deg=rotation, style=style, n_parents=(8, 8, 6))
+    m = make_model(kind, rotation_deg=rotation, style=style, n_parents=(10, 10, 6))
     s = schema.resolve_text(m.csv, m.config())
     structural, meta, element_scoped = _expected_schema(m)
 
@@ -101,7 +101,7 @@ def test_synthetic_styles_resolve(kind, style, rotation):
     [("generic", None), ("datamine", "datamine"), ("isatis", "isatis"), ("leapfrog", "leapfrog")],
 )
 def test_software_detection(style, software):
-    m = make_model("regular", style=style, n_parents=(8, 8, 6))
+    m = make_model("regular", style=style, n_parents=(10, 10, 6))
     assert schema.prescan(m.csv).detected_software == software
 
 
@@ -112,7 +112,7 @@ def test_header_grid_values(style, rotation):
         "regular",
         rotation_deg=rotation,
         style=style,
-        n_parents=(8, 8, 6),
+        n_parents=(10, 10, 6),
         origin=(512345.5, 7012345.25, -100.0),
     )
     parsed = schema.prescan(m.csv).parsed
@@ -273,7 +273,7 @@ def test_software_alias_beats_generic_with_note():
 
 
 def test_coordinates_from_isatis_header():
-    m = make_model("regular", style="isatis", n_parents=(8, 8, 6))
+    m = make_model("regular", style="isatis", n_parents=(10, 10, 6))
     lines = m.csv.splitlines()
     n_head = len(m.header_lines)
     header = lines[n_head].split(",")
@@ -342,7 +342,7 @@ def test_describe_is_plain_language():
 def test_bundle_is_plain_types():
     import json
 
-    m = make_model("regular", style="leapfrog", n_parents=(8, 8, 6))
+    m = make_model("regular", style="leapfrog", n_parents=(10, 10, 6))
     s = schema.resolve_text(m.csv, m.config())
     assert json.loads(json.dumps(s.to_bundle()))["software"] == "leapfrog"
 

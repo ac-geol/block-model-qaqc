@@ -86,8 +86,6 @@ class ModelConfig(_Strict):
     coords_are_local: bool = False
     pct_scale: Literal["auto", "fraction", "percent"] = "auto"
     volume_factors: list[str] = Field(default_factory=lambda: ["pct"])
-    expected_estimation_support: Literal["parent", "subblock"] | None = None
-    subblock_grid_check: bool = False
 
     @field_validator("parent_cell_size")
     @classmethod
@@ -303,13 +301,19 @@ class ReportingConfig(_Strict):
 class TolerancesConfig(_Strict):
     coord_snap: float = Field(default=0.001, gt=0)  # in the model's length unit (m or ft)
     overfill_frac: float = Field(default=0.001, ge=0)
-    subblock_grade_std: float = Field(default=1.0e-4, ge=0)
     min_estimated_fraction: float = Field(default=0.01, ge=0, le=1)
+
+
+class ColumnSummaryConfig(_Strict):
+    """How the column summary decides between a list of values and a minimum and maximum."""
+
+    max_number_codes: int = Field(default=20, ge=0)
+    as_categories: list[str] = Field(default_factory=list)  # column names in the file
+    as_numbers: list[str] = Field(default_factory=list)
 
 
 class ReportConfig(_Strict):
     plotly_js: Literal["inline", "cdn"] = "inline"
-    max_scatter_points: int = Field(default=15000, gt=0)
     leapfrog_filter_template: str = "{flag} = 1"
 
     @field_validator("leapfrog_filter_template")
@@ -334,6 +338,7 @@ class ProjectConfig(_Strict):
     column_overrides: dict[str, str] = Field(default_factory=dict)
     model: ModelConfig = Field(default_factory=ModelConfig)
     sentinels: SentinelsConfig = Field(default_factory=SentinelsConfig)
+    column_summary: ColumnSummaryConfig = Field(default_factory=ColumnSummaryConfig)
     domains: DomainsConfig = Field(default_factory=DomainsConfig)
     classification: ClassificationConfig = Field(default_factory=ClassificationConfig)
     elements: dict[str, ElementConfig] = Field(default_factory=dict)
@@ -406,13 +411,21 @@ class ProjectConfig(_Strict):
 
 _REMOVED_COMPOSITES = "removed: composite checks are no longer part of this tool; delete it"
 
-# old setting path -> what to do instead (settings changed in November 2026)
+_REMOVED_GRID = "removed: the duplicate, off-grid and sub-block checks were dropped; delete it"
+
+# old setting path -> what to do instead (settings changed in November and December 2026)
 OLD_SETTINGS: dict[tuple[str, ...], str] = {
     ("composites",): _REMOVED_COMPOSITES,
     ("swath",): _REMOVED_COMPOSITES,
     ("paths", "composites_csv"): _REMOVED_COMPOSITES,
     ("reporting", "gt_curve_steps"): "removed (grade-tonnage curves were dropped); delete it",
     ("tolerances", "above_comp_max_frac"): _REMOVED_COMPOSITES,
+    ("model", "expected_estimation_support"): _REMOVED_GRID,
+    ("model", "subblock_grid_check"): _REMOVED_GRID,
+    ("tolerances", "subblock_grade_std"): _REMOVED_GRID,
+    ("report", "max_scatter_points"): (
+        "removed (the density-against-grade plots were dropped); delete it"
+    ),
     ("tolerances", "coord_snap_m"): "renamed to tolerances: coord_snap",
     ("classification", "rank_map"): (
         "replaced by lists of codes: classification: measured, indicated, inferred, unclassified"

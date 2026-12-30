@@ -8,7 +8,9 @@
 # This file is also a valid project file: every value here is the default.
 
 project_name: "All settings with their defaults"
-units: metric                  # metric | imperial (see project_example.yaml)
+# metric | imperial. Imperial = feet, short tons/ft3, short tons, oz/ton for precious metals.
+# There is a ready-made example for each: project_example.yaml, project_example_imperial.yaml.
+units: metric
 
 # Which software wrote the file: auto | datamine | isatis | leapfrog.
 # auto = recognised from the header lines and column names. Set it if the guess is wrong.
@@ -50,17 +52,22 @@ model:
   pct_scale: auto
   # Percentage models: columns multiplied into the parent volume: [pct] or [pct, topo_pct].
   volume_factors: [pct]
-  # Sub-blocked models: were grades estimated per parent block or per sub-block?
-  # null = not checked; parent | subblock = flag parent blocks that do not match.
-  expected_estimation_support: null
-  # true for regular sub-block grids (e.g. Leapfrog): sub-blocks must sit on the sub-grid.
-  subblock_grid_check: false
 
 # Values in the file that mean "no value". Matched without regard to upper/lower case.
 sentinels:
   numeric: [-99, -999, -9999, -1.0e30, 1.0e30]   # not applied to coordinates
   abs_threshold: 1.0e20                          # any value this large is "no value"
   strings: ["", "-", "*", "N/A", "NA", "null", "empty", "Outside", "Without value", "Blank", "Error"]
+
+# Column summary: every column in the file is shown either as a list of its values
+# (categories) or as a minimum and maximum (numbers).
+column_summary:
+  # A column of whole numbers that no check uses is listed as categories (codes) if it has
+  # this many different values or fewer.
+  max_number_codes: 20
+  # Column names to always show as categories, or always as numbers. Example: ["ROCKCODE"]
+  as_categories: []
+  as_numbers: []
 
 domains:
   waste_codes: ["0", "99", "999", "WASTE", "OVB", "UNMIN"]
@@ -109,10 +116,9 @@ target_wireframe_volumes: {}
 tolerances:
   # Coordinates closer than this (m or ft) count as the same position.
   coord_snap: 0.001
-  # Sub-blocks may overfill their parent block by this fraction before being flagged.
+  # Percentage models: percentages in a parent block may add up to this much above 1 (100%)
+  # before being flagged.
   overfill_frac: 0.001
-  # Sub-block grades that differ by less than this count as the same grade.
-  subblock_grade_std: 1.0e-4
   # elements: domains: auto -> an element counts as estimated in a domain when at least
   # this fraction of its blocks have a grade.
   min_estimated_fraction: 0.01
@@ -120,8 +126,6 @@ tolerances:
 report:
   # inline = the report works without internet (bigger file); cdn = loads charts online.
   plotly_js: inline
-  # Most points drawn in a scatter plot.
-  max_scatter_points: 15000
   # Filter text shown for each flag, to paste into Leapfrog (to be verified in Leapfrog).
   leapfrog_filter_template: "{flag} = 1"
 

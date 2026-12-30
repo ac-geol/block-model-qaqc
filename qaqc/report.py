@@ -28,6 +28,7 @@ import qaqc
 from qaqc import figures
 from qaqc.config import CLASS_ORDER
 from qaqc.export import ExportError, flag_catalog
+from qaqc.modules.columns import category_text, number_text, values_text
 from qaqc.units import UNIT_LABELS, measure_units
 
 if TYPE_CHECKING:
@@ -41,6 +42,7 @@ CDN_URL = "https://cdn.plot.ly/plotly-{version}.min.js"
 
 # Tab id -> heading (the section headings of the report)
 TABS: dict[str, str] = {
+    "columns": "Column summary",
     "overview": "Overview and column matching",
     "geometry": "Geometry and density",
     "classification": "Classification",
@@ -206,6 +208,70 @@ def _skip_reason(ctx: AuditContext, key: str) -> str | None:
     if res.get("skipped"):
         return f"Skipped because {res['skipped']}."
     return None
+
+
+# --------------------------------------------------------------------------- column summary
+
+
+def _columns(ctx: AuditContext, page: _Page) -> list[Block]:
+    reason = _skip_reason(ctx, "columns")
+    if reason:
+        return [skipped(reason)]
+    s = ctx.bundle["columns"]
+
+    def used(entry: dict[str, Any]) -> str:
+        return entry["used_as"] or "not used by the checks"
+
+    categories = []
+    for e in s["categories"]:
+        n, values = category_text(e)
+        values = values.replace(" (", "\u00a0(")  # keep each count on the same line as its value
+        categories.append(
+            [e["column"], used(e), n, fint(e["missing"]), fint(e["placeholders"]), values]
+        )
+    numbers = [
+        [
+            e["column"],
+            used(e),
+            number_text(e["min"]),
+            number_text(e["max"]),
+            fint(e["missing"]),
+            fint(e["placeholders"]),
+            c(fint(e["not_numbers"]), "warn") if e["not_numbers"] else "0",
+            values_text(e["text_values"]),
+        ]
+        for e in s["numbers"]
+    ]
+    return _blocks(
+        note(
+            f"Every column in the file, over all {fint(s['rows'])} rows (air blocks included). "
+            "Check that the codes and ranges are what you expect. Nothing here is flagged. "
+            "Missing means an empty cell. Placeholders are values that stand for 'no value', "
+            "such as -99."
+        ),
+        h3("Category columns"),
+        note(
+            "Every value in the file with its number of blocks, most common first. Upper and "
+            "lower case are shown as written, although the checks treat them as the same."
+        ),
+        table(
+            ["Column", "Used as", "Different values", "Missing", "Placeholders", "Values (blocks)"],
+            categories,
+        )
+        or note("There are no category columns."),
+        h3("Number columns"),
+        note(
+            "Placeholders and text are left out of the minimum and maximum. Text in a number "
+            "column is treated as missing by the checks."
+        ),
+        table(
+            ["Column", "Used as", "Min", "Max", "Missing", "Placeholders", "Text", "Text found"],
+            numbers,
+        )
+        or note("There are no number columns."),
+        h3("Columns with no values") if s["empty"] else None,
+        note(", ".join(s["empty"])) if s["empty"] else None,
+    )
 
 
 # --------------------------------------------------------------------------- overview
@@ -382,8 +448,8 @@ def _overview(ctx: AuditContext, page: _Page) -> list[Block]:
     blocks += [
         h3("Model grid"),
         note(
-            "Where each grid value came from. A wrong origin or cell size shows up later "
-            "as many off-grid blocks."
+            "Where each grid value came from. Check that the cell size and the corner match "
+            "the model."
         ),
         table(["Setting", "Value", "Where it came from"], grid_rows),
     ]
@@ -395,7 +461,7 @@ def _overview(ctx: AuditContext, page: _Page) -> list[Block]:
     read_rows: list[list[Any]] = [
         ["Reader", ingest.get("reader") or DASH],
         ["Read from the saved copy (cache)", "yes" if ingest.get("from_cache") else "no"],
-        ["Air blocks (grid checks only)", fint(excl.get("air", 0))],
+        ["Air blocks (not in totals or statistics)", fint(excl.get("air", 0))],
         ["Blocks switched off by a selection column", fint(excl.get("selection", 0))],
     ]
     blocks += [h3("Reading the file"), kv([(a, b_) for a, b_ in read_rows])]
@@ -436,7 +502,6 @@ def _geometry(ctx: AuditContext, page: _Page) -> list[Block]:
         out.append(skipped(reason))
     else:
         g = ctx.bundle["geometry"]
-        info = ctx.flags.info()
         box = g.get("bounding_box") or {}
         out.append(
             kv(
@@ -459,81 +524,30 @@ def _geometry(ctx: AuditContext, page: _Page) -> list[Block]:
                 ]
             )
         )
-        rows = [
-            [
-                name.removeprefix("FLAG_"),
-                info[name].description if name in info else DASH,
-                _count_cell(int(n)),
-            ]
-            for name, n in (g.get("flags") or {}).items()
-        ]
-        out += [
-            note("Each check below counts the blocks it flags. Zero is what you want to see."),
-            table(["Check", "What it looks for", "Blocks flagged"], rows),
-        ]
-        if g.get("overfill"):
-            o = g["overfill"]
-            out.append(
-                note(
-                    "Parent cells overfilled by their sub-blocks: "
-                    f"{fint(o['parent_cells'])} ({fint(o['blocks'])} blocks)."
-                )
-            )
         if g.get("percentage"):
             p = g["percentage"]
-            out.append(
+            out += [
+                h4("Percentage check"),
+                note(
+                    "Zero is what you want to see. Blocks below 0 or above 100%, alone or added "
+                    "up per parent cell, are flagged as PCT_ANOMALY."
+                ),
                 kv(
                     [
                         (
                             "Rows with a percentage below 0 or above 100%",
-                            fint(p["rows_out_of_range"]),
+                            _count_cell(p["rows_out_of_range"]),
                         ),
                         (
                             "Parent cells whose percentages add up to more than 100%",
-                            fint(p["parent_cells_over_100pct"]),
+                            _count_cell(p["parent_cells_over_100pct"]),
                         ),
                         (
                             "Blocks in those parent cells",
-                            fint(p["blocks_in_parent_cells_over_100pct"]),
+                            _count_cell(p["blocks_in_parent_cells_over_100pct"]),
                         ),
-                        ("Rows with no percentage value", fint(p["rows_missing_pct"])),
+                        ("Rows with no percentage value", _count_cell(p["rows_missing_pct"])),
                     ]
-                )
-            )
-        sub = (g.get("subblock_support") or {}).get("elements") or {}
-        if sub:
-            rows = [
-                [
-                    el.upper(),
-                    fint(v.get("groups_with_several_subblocks")),
-                    fint(v.get("groups_with_different_grades")),
-                    fpct(100 * v["share_with_different_grades"])
-                    if _ok(v.get("share_with_different_grades"))
-                    else DASH,
-                    v.get("observed_support") or DASH,
-                ]
-                for el, v in sub.items()
-            ]
-            expected = g["subblock_support"].get("expected")
-            out += [
-                h4("Sub-block estimation support"),
-                note(
-                    "Were sub-blocks estimated as one parent cell, or one by one? "
-                    + (
-                        f"The project file says: {expected}."
-                        if expected
-                        else "The project file does not say, so nothing is flagged."
-                    )
-                ),
-                table(
-                    [
-                        "Element",
-                        "Groups with several sub-blocks",
-                        "Of which grades differ",
-                        "Share that differ",
-                        "Looks like",
-                    ],
-                    rows,
                 ),
             ]
         wf = [
@@ -567,6 +581,7 @@ def _geometry(ctx: AuditContext, page: _Page) -> list[Block]:
         return _blocks(out)
     d = ctx.bundle["density"]
     a = d.get("anomalies") or {}
+    dp = _mu(ctx).density_decimals
     out += [
         note(
             "Density is checked against the allowed range for each domain. "
@@ -611,45 +626,20 @@ def _geometry(ctx: AuditContext, page: _Page) -> list[Block]:
                     r["domain"],
                     fint(r["blocks"]),
                     fint(r["missing"]),
-                    fnum(r["min"], 3),
-                    fnum(r["p10"], 3),
-                    fnum(r["p50"], 3),
-                    fnum(r["mean_volume_weighted"], 3),
-                    fnum(r["p90"], 3),
-                    fnum(r["max"], 3),
-                    fnum(r["sd"], 3),
+                    fnum(r["min"], dp),
+                    fnum(r["p10"], dp),
+                    fnum(r["p50"], dp),
+                    fnum(r["mean_volume_weighted"], dp),
+                    fnum(r["p90"], dp),
+                    fnum(r["max"], dp),
+                    fnum(r["sd"], dp),
                     c("yes", "info") if r.get("is_constant") else "no",
                 ]
                 for r in d.get("by_domain") or []
             ],
         ),
         page.figure("density_box"),
-        page.figure("density_vs_grade"),
     ]
-    corr = [
-        [
-            r["element"].upper(),
-            r["domain"],
-            fint(r["pairs"]),
-            fnum(r["pearson"], 2),
-            fnum(r["spearman"], 2),
-        ]
-        for r in d.get("density_vs_grade") or []
-    ]
-    out += [
-        h4("Density against grade: correlation") if corr else None,
-        table(["Element", "Domain", "Blocks", "Pearson", "Spearman"], corr),
-    ]
-    skipped_pairs = d.get("density_vs_grade_skipped") or []
-    if skipped_pairs:
-        out.append(
-            details(
-                f"{len(skipped_pairs)} element and domain pair(s) not tested",
-                "\n".join(
-                    f"{s['element'].upper()} in {s['domain']}: {s['reason']}" for s in skipped_pairs
-                ),
-            )
-        )
     return _blocks(out)
 
 
@@ -1100,6 +1090,7 @@ def render(ctx: AuditContext) -> str:
     """The report as HTML text, drawn from ``ctx.bundle`` and the figures in ``ctx.figures``."""
     page = _Page(ctx)
     builders = {
+        "columns": _columns,
         "overview": _overview,
         "geometry": _geometry,
         "classification": _classification,
@@ -1127,6 +1118,7 @@ def render(ctx: AuditContext) -> str:
     return env.get_template("report.html.j2").render(
         title=f"Block model QA/QC report: {ctx.cfg.project_name}",
         project=ctx.cfg.project_name,
+        units=_mu(ctx).description,
         run_time=dt.datetime.now().astimezone().strftime("%d %B %Y, %H:%M %Z"),
         version=qaqc.__version__,
         n_flagged=n_flag_total,

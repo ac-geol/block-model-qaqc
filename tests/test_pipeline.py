@@ -24,7 +24,7 @@ def test_run_project_writes_outputs(project):
         assert key in ctx.bundle, key
     assert "flagged_blocks_leapfrog.csv" in files
     bundle = json.loads(files["audit_bundle.json"].read_text(encoding="utf-8"))
-    for key in ("geometry", "density", "grades", "classification", "support"):
+    for key in ("columns", "geometry", "density", "grades", "classification", "support"):
         assert key in bundle
     roles = [i["role"] for i in bundle["metadata"]["inputs"]]
     assert roles == ["block_model"]
@@ -45,7 +45,7 @@ def test_run_checks_order_and_geometry_first(tmp_path):
 def test_cli_run(project, capsys):
     assert main(["run", str(project), "--no-cache"]) == 0
     out = capsys.readouterr().out
-    assert "blocks checked" in out and "FLAG_DUP_CENTROID" in out
+    assert "blocks checked" in out and "FLAG_SG_ANOMALY" in out
     assert "audit_bundle.json" in out
 
 

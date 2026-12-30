@@ -99,6 +99,17 @@ def run(ctx: AuditContext) -> None:
                     check = "FLAG_CEILING" if name == "ceiling" else "FLAG_BLEED"
                     skipped.append({"check": f"{check}_{el.upper()}", "reason": why})
 
+            mu = units.measure_units(cfg)
+            other = "opt" if mu.precious == "gpt" else "gpt"
+            if es.canonical_unit == "gpt" and es.unit_source == "config" and es.unit == other:
+                ctx.warn(
+                    "warning",
+                    MODULE,
+                    f"The project is {mu.system}, but the settings file says {el.upper()} is in "
+                    f"{units.UNIT_LABELS[es.unit]} (elements: {el}: unit: {es.unit}). The grades, "
+                    f"ceiling and cutoff are read in {units.UNIT_LABELS[es.unit]}. If they are in "
+                    f"{units.UNIT_LABELS[mu.precious]}, set unit: {mu.precious}.",
+                )
             unit_info = _unit_check(ctx, es, grade[analysed])
             applicable = applicable_domains(ctx, el)
             app_mask = np.isin(dom, applicable) & ~waste

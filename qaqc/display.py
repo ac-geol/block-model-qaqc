@@ -18,6 +18,7 @@ from qaqc import config, schema
 from qaqc.context import prepare
 from qaqc.grid import GridError
 from qaqc.io import ReadError
+from qaqc.modules.columns import category_text, number_text, values_text
 from qaqc.units import measure_units
 
 if TYPE_CHECKING:
@@ -130,7 +131,7 @@ def config_summary(cfg: config.ProjectConfig) -> pd.DataFrame:
     return _table(
         [
             ("Project", cfg.project_name),
-            ("Units", cfg.units),
+            ("Units", measure_units(cfg).description),
             ("Software", cfg.source_software),
             ("Block model CSV", _path_status(p.block_model_csv)),
             ("Output folder", str(p.output_dir)),
@@ -184,7 +185,7 @@ def reading_summary(ctx: AuditContext) -> pd.DataFrame:
         [
             ("Rows read", f"{inp['rows']:,}"),
             ("Left out: selection = 0", f"{exc.get('selection', 0):,}"),
-            ("Air blocks (grid checks only)", f"{exc.get('air', 0):,}"),
+            ("Air blocks (not in totals or statistics)", f"{exc.get('air', 0):,}"),
             ("Rows analysed", f"{ing['rows_analysed']:,}"),
             (
                 "Placeholder values treated as missing",
@@ -222,6 +223,47 @@ def grid_summary(ctx: AuditContext) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["Item", "Value", "Where it came from"]).set_index("Item")
 
 
+def number_columns(ctx: AuditContext) -> pd.DataFrame:
+    """Lowest and highest value of every number column in the file."""
+    names = ["Used as", "Min", "Max", "Missing", "Placeholders", "Text", "Text found"]
+    rows = {
+        e["column"]: (
+            e["used_as"] or "not used",
+            number_text(e["min"]),
+            number_text(e["max"]),
+            f"{e['missing']:,}",
+            f"{e['placeholders']:,}",
+            f"{e['not_numbers']:,}",
+            values_text(e["text_values"]),
+        )
+        for e in ctx.bundle["columns"]["numbers"]
+    }
+    df = pd.DataFrame.from_dict(rows, orient="index", columns=names)
+    df.index.name = "Column"
+    return df
+
+
+def category_columns(ctx: AuditContext) -> Styler:
+    """Every value of every category column in the file, with the number of blocks."""
+    names = ["Used as", "Different values", "Missing", "Placeholders", "Values (blocks)"]
+    rows = {}
+    for e in ctx.bundle["columns"]["categories"]:
+        n, values = category_text(e)
+        missing, placeholders = f"{e['missing']:,}", f"{e['placeholders']:,}"
+        rows[e["column"]] = (e["used_as"] or "not used", n, missing, placeholders, values)
+    df = pd.DataFrame.from_dict(rows, orient="index", columns=names)
+    df.index.name = "Column"
+    # a styled table shows long lists in full instead of cutting them short
+    return df.style.set_properties(**{"text-align": "left", "white-space": "normal"}).format(
+        escape="html"
+    )
+
+
+def empty_columns(ctx: AuditContext) -> pd.DataFrame:
+    """Columns with no values at all (empty, or only placeholders)."""
+    return pd.DataFrame({"Columns with no values": ctx.bundle["columns"]["empty"]})
+
+
 def flag_table(ctx: AuditContext, module: str | None = None) -> pd.DataFrame:
     """Flagged blocks per check, with what each flag means."""
     counts = ctx.flags.counts()
@@ -243,7 +285,7 @@ def flag_table(ctx: AuditContext, module: str | None = None) -> pd.DataFrame:
 
 
 def geometry_summary(ctx: AuditContext) -> pd.DataFrame:
-    """Totals and grid check results."""
+    """Totals, extents and the percentage check."""
     r = ctx.bundle["geometry"]
     box = r.get("bounding_box", {})
     mu = measure_units(ctx.cfg)
@@ -260,24 +302,11 @@ def geometry_summary(ctx: AuditContext) -> pd.DataFrame:
         if box.get(axis):
             lo, hi = box[axis]
             rows.append((f"Extent {axis.upper()} ({mu.length})", f"{lo:,.1f} to {hi:,.1f}"))
-    if "overfill" in r:
-        o = r["overfill"]
-        rows.append(("Overfilled parent cells", f"{o['parent_cells']:,} ({o['blocks']:,} blocks)"))
     if "percentage" in r:
         p = r["percentage"]
         rows.append(("Percentage out of 0-100%", f"{p['rows_out_of_range']:,} rows"))
         rows.append(("Parent cells over 100%", f"{p['parent_cells_over_100pct']:,}"))
     return _table(rows)
-
-
-def subblock_support_table(ctx: AuditContext) -> pd.DataFrame:
-    """Sub-blocked models: do sub-blocks in one parent cell carry different grades?"""
-    sup = ctx.bundle["geometry"].get("subblock_support")
-    if not sup:
-        return pd.DataFrame()
-    df = pd.DataFrame.from_dict(sup["elements"], orient="index")
-    df.index.name = "Element"
-    return df
 
 
 def wireframe_volume_table(ctx: AuditContext) -> pd.DataFrame:
@@ -311,13 +340,7 @@ def density_by_domain(ctx: AuditContext) -> pd.DataFrame:
     rows = ctx.bundle["density"].get("by_domain", [])
     if not rows:
         return pd.DataFrame()
-    return pd.DataFrame(rows).set_index("domain").round(3)
-
-
-def density_vs_grade(ctx: AuditContext) -> pd.DataFrame:
-    """Correlation between density and grade per element and domain."""
-    rows = ctx.bundle["density"].get("density_vs_grade", [])
-    return pd.DataFrame(rows).round(3) if rows else pd.DataFrame()
+    return pd.DataFrame(rows).set_index("domain").round(measure_units(ctx.cfg).density_decimals)
 
 
 def _records(rows: list[dict[str, Any]] | None, index: str | None = None) -> pd.DataFrame:

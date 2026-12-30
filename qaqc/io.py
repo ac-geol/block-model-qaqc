@@ -2,9 +2,10 @@
 
 Steps:
 
-1. Read only the columns the column matching found, as text, with pyarrow (falling back to the
-   pandas reader if pyarrow cannot read the file). Header lines found by the pre-scan are
-   skipped. Empty cells are missing values and are not counted anywhere.
+1. Read every column, as text, with pyarrow (falling back to the pandas reader if pyarrow
+   cannot read the file). Header lines found by the pre-scan are skipped. Only the columns the
+   column matching found are kept in the table. The others are only tallied for the column
+   summary (``qaqc/tally.py``), so they cost no memory. Empty cells are missing values.
 2. Clean every number column:
    - text placeholders (``sentinels.strings``, compared without regard to upper/lower case,
      for example ``Outside``, ``-``, ``NA``) become missing and are counted;
@@ -47,10 +48,11 @@ import pyarrow.csv as pv
 
 from qaqc.config import ProjectConfig, normalize_code
 from qaqc.schema import ResolvedSchema
+from qaqc.tally import ColumnTally
 
 logger = logging.getLogger(__name__)
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 BLOCK_SIZE = 16 << 20  # bytes of CSV text parsed per batch
 
 CODE_COLUMNS = ("domain", "classif")
@@ -156,6 +158,7 @@ def _clean_numbers(
     counts: _Counts,
     numeric_list: np.ndarray | None,
     abs_threshold: float,
+    tally: ColumnTally | None = None,
 ) -> np.ndarray:
     """Text column -> float64 numpy array with placeholders and text removed (counted)."""
     s = pc.utf8_trim_whitespace(arr)
@@ -179,6 +182,8 @@ def _clean_numbers(
         counts.placeholders += n_bad
         v = v.copy()
         v[bad] = np.nan
+    if tally is not None:
+        tally.add(s, filled, is_placeholder, text_bad, v, n_bad)
     return v
 
 
@@ -212,44 +217,81 @@ def _codes_to_category(chunks: list[pa.Array]) -> pd.Categorical:
 # ---------------------------------------------------------------------------------------------
 
 
-def _batches_pyarrow(path: Path, schema: ResolvedSchema, usecols: list[str]):
+def _read_names(header_columns: list[str], used: list[str]) -> tuple[list[str], dict[str, str]]:
+    """A unique name for every column position, and the label to show for each one.
+
+    Columns the checks use keep their own name. Other columns may have no name, or the same
+    name as another column, so they are read under a name made from their position.
+    """
+    names: list[str] = []
+    labels: dict[str, str] = {}
+    for n, col in enumerate(header_columns, start=1):
+        repeated = col in labels.values()
+        name = col if col in used and not repeated else f"__column_{n}"
+        names.append(name)
+        if not col:
+            labels[name] = f"(no name, column {n})"
+        else:
+            labels[name] = f"{col} (column {n})" if repeated else col
+    return names, labels
+
+
+def _as_text(arr: pa.Array | pa.ChunkedArray) -> pa.Array:
+    """Raw bytes -> text. Bytes that are not UTF-8 are read as Windows text (accents)."""
+    if isinstance(arr, pa.ChunkedArray):
+        arr = arr.combine_chunks()
+    if not pa.types.is_binary(arr.type):
+        return arr
+    try:
+        return arr.cast(pa.string())
+    except pa.ArrowInvalid:
+        return pa.array(
+            [None if b is None else b.decode("cp1252", "replace") for b in arr.to_pylist()],
+            type=pa.string(),
+        )
+
+
+def _batches_pyarrow(path: Path, schema: ResolvedSchema, names: list[str], usecols: list[str]):
     header = schema.header
     reader = pv.open_csv(
         path,
         read_options=pv.ReadOptions(
-            skip_rows=header.skiprows + 1, column_names=header.columns, block_size=BLOCK_SIZE
+            skip_rows=header.skiprows + 1, column_names=names, block_size=BLOCK_SIZE
         ),
         parse_options=pv.ParseOptions(delimiter=header.delimiter),
         convert_options=pv.ConvertOptions(
-            include_columns=usecols,
-            column_types={c: pa.string() for c in usecols},
+            include_columns=names,
+            # Columns no check uses are read as raw bytes, so odd characters in, say, a
+            # comments column cannot stop the run.
+            column_types={c: pa.string() if c in usecols else pa.binary() for c in names},
             null_values=[""],
             strings_can_be_null=True,
             quoted_strings_can_be_null=True,
         ),
     )
     for batch in reader:
-        yield {c: batch.column(c) for c in usecols}
+        yield {c: _as_text(batch.column(c)) for c in names}
 
 
-def _batches_pandas(path: Path, schema: ResolvedSchema, usecols: list[str]):
+def _batches_pandas(path: Path, schema: ResolvedSchema, names: list[str]):
     header = schema.header
     frame = pd.read_csv(
         path,
         sep=header.delimiter,
         skiprows=header.skiprows + 1,
         header=None,
-        names=header.columns,
-        usecols=usecols,
+        names=names,
+        index_col=False,
         dtype=str,
         keep_default_na=False,
         na_values=[""],
         encoding="utf-8-sig",
+        encoding_errors="replace",
         engine="c",
     )
     yield {
         c: pa.array(frame[c].to_numpy(dtype=object), type=pa.string(), from_pandas=True)
-        for c in usecols
+        for c in names
     }
 
 
@@ -257,48 +299,53 @@ def _read_and_clean(
     path: Path, schema: ResolvedSchema, cfg: ProjectConfig, columns: dict[str, str]
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     usecols = list(dict.fromkeys(columns.values()))
+    names, labels = _read_names(schema.header.columns, usecols)
+    code_cols = {columns[k] for k in CODE_COLUMNS if k in columns}
+    coordinate_cols = {columns[k] for k in COORDINATE_COLUMNS if k in columns}
+    number_cols = {c for k, c in columns.items() if k not in CODE_COLUMNS}
     sentinel_text = pa.array(
         sorted({s.strip().lower() for s in cfg.sentinels.strings if s.strip() != ""}),
         type=pa.string(),
     )
     numeric_list = np.asarray(cfg.sentinels.numeric, dtype=np.float64)
     counts = {c: _Counts() for c in usecols}
+    tallies = {c: ColumnTally() for c in names}
     num_parts: dict[str, list[np.ndarray]] = {k: [] for k in columns if k not in CODE_COLUMNS}
     code_parts: dict[str, list[pa.Array]] = {k: [] for k in columns if k in CODE_COLUMNS}
+
+    def numbers(name: str, arr: pa.Array, count: _Counts, tally: ColumnTally | None):
+        listed = None if name in coordinate_cols else numeric_list
+        return _clean_numbers(arr, sentinel_text, count, listed, cfg.sentinels.abs_threshold, tally)
 
     def consume(batches) -> int:
         n = 0
         for batch in batches:
             n += len(next(iter(batch.values()))) if batch else 0
+            tallied: set[str] = set()
             for key, col in columns.items():
-                arr = batch[col]
-                if isinstance(arr, pa.ChunkedArray):
-                    arr = arr.combine_chunks()
                 if key in CODE_COLUMNS:
-                    code_parts[key].append(_clean_codes(arr, sentinel_text, counts[col]))
+                    code_parts[key].append(_clean_codes(batch[col], sentinel_text, counts[col]))
                 else:
-                    num_parts[key].append(
-                        _clean_numbers(
-                            arr,
-                            sentinel_text,
-                            counts[col],
-                            None if key in COORDINATE_COLUMNS else numeric_list,
-                            cfg.sentinels.abs_threshold,
-                        )
-                    )
+                    tally = None if col in tallied else tallies[col]
+                    tallied.add(col)
+                    num_parts[key].append(numbers(col, batch[col], counts[col], tally))
+            for name in names:  # code columns, and columns no check uses
+                if name not in number_cols:
+                    numbers(name, batch[name], _Counts(), tallies[name])
         return n
 
     reader = "pyarrow"
     try:
-        n_rows = consume(_batches_pyarrow(path, schema, usecols))
+        n_rows = consume(_batches_pyarrow(path, schema, names, usecols))
     except (pa.ArrowInvalid, pa.ArrowTypeError, UnicodeDecodeError) as err:
         logger.warning("Fast reader could not read %s (%s); using the pandas reader", path, err)
         reader = "pandas"
         counts = {c: _Counts() for c in usecols}
+        tallies = {c: ColumnTally() for c in names}
         num_parts = {k: [] for k in num_parts}
         code_parts = {k: [] for k in code_parts}
         try:
-            n_rows = consume(_batches_pandas(path, schema, usecols))
+            n_rows = consume(_batches_pandas(path, schema, names))
         except (ValueError, OSError) as err2:
             raise ReadError(f"Could not read {path}: {err2}") from None
 
@@ -312,7 +359,6 @@ def _read_and_clean(
             data[key] = v if key in FLOAT64_COLUMNS else v.astype(np.float32)
     bm = pd.DataFrame(data)
 
-    code_cols = {columns[k] for k in CODE_COLUMNS if k in columns}
     report = {
         "rows_read": int(n_rows),
         "reader": reader,
@@ -323,6 +369,8 @@ def _read_and_clean(
             for c, k in counts.items()
             if c not in code_cols and k.filled and k.not_numbers > 0.5 * k.filled
         ],
+        # one entry per column of the file, in file order
+        "column_tallies": [{"column": labels[c], **tallies[c].to_dict()} for c in names],
     }
     return bm, report
 
@@ -409,8 +457,8 @@ def apply_exclusions(bm: pd.DataFrame, cfg: ProjectConfig) -> tuple[pd.DataFrame
     """Remove rows switched off by an Isatis selection column and mark air blocks.
 
     Rows with selection = 0 are removed from the table (when ``selection_excludes_zero``). Air
-    blocks stay in the table, marked in the ``_AIR`` column: they are used by the grid checks
-    only (DECISIONS.md 19).
+    blocks stay in the table, marked in the ``_AIR`` column: they are used by the percentage
+    check only (DECISIONS.md 19).
     """
     counts = {"selection": 0, "air": 0}
     if "selection" in bm.columns and cfg.domains.selection_excludes_zero:

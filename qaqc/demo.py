@@ -21,6 +21,7 @@ def make_demo_project(
     kind: str = "sub_blocked",
     style: str = "datamine",
     seed: int = 0,
+    units: str = "metric",
 ) -> Path:
     """Write a demo block model and settings file into ``folder``.
 
@@ -29,6 +30,7 @@ def make_demo_project(
         kind: ``regular``, ``sub_blocked`` or ``percentage``.
         style: Column style: ``generic``, ``datamine``, ``isatis`` or ``leapfrog``.
         seed: Random seed (the same seed gives the same model).
+        units: ``metric`` or ``imperial`` (feet, short tons/ft3 and gold in oz/ton).
 
     Returns:
         Path of the project YAML file.
@@ -43,9 +45,11 @@ def make_demo_project(
 
     folder = Path(folder)
     m = synthetic.make_model(kind, style=style, seed=seed)
+    data = m.config_dict(units=units)
+    if units == "imperial":
+        m, data["elements"] = synthetic.to_imperial(m)
     m.write(folder)
-    data = m.config_dict()
-    data["project_name"] = f"Demo: made-up {kind.replace('_', '-')} model ({style} style)"
+    data["project_name"] = f"Demo: made-up {kind.replace('_', '-')} model ({style} style, {units})"
     cfg_path = folder / "demo_project.yaml"
     header = (
         "# Demo project written by qaqc.demo.make_demo_project. Made-up data with planted\n"

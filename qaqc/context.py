@@ -2,8 +2,8 @@
 
 Every check module exposes ``run(ctx)`` and writes only to its own key in ``ctx.bundle``, to
 ``ctx.flags``, ``ctx.figures``, ``ctx.tables`` and ``ctx.warnings``. Modules run in this
-order: geometry, density, grades, classification, support (geometry first: it adds ``_VOL``
-and ``_TONNES``).
+order: columns, geometry, density, grades, classification, support (geometry before the rest:
+it adds ``_VOL`` and ``_TONNES``).
 """
 
 from __future__ import annotations
@@ -58,6 +58,8 @@ class AuditContext:
     # Tables to write as CSV files by the export step: file stem -> DataFrame
     # Modules add to it; only export writes files.
     tables: dict[str, pd.DataFrame] = field(default_factory=dict)
+    # Totals for every column of the file, collected while reading (see qaqc/tally.py)
+    column_tallies: list[dict[str, Any]] = field(default_factory=list)
 
     def warn(self, severity: Severity, module: str, message: str) -> None:
         """Add a message for the report (also written to the log)."""
@@ -67,7 +69,7 @@ class AuditContext:
 
     @property
     def analysis_mask(self) -> np.ndarray:
-        """Rows used for volume, tonnage, statistics and the non-grid checks (not air)."""
+        """Rows used for volume, tonnage, statistics and most checks (not air)."""
         return ~self.bm["_AIR"].to_numpy(dtype=bool)
 
     @contextmanager
@@ -132,12 +134,14 @@ def prepare(
         grid=GridInfo.empty(),
         bm=bm,
         flags=FlagRegistry(len(bm)),
+        column_tallies=report.get("column_tallies", []),
     )
     ctx.bundle["timings"] = timings
     ctx.bundle["config"] = cfg.snapshot()
     mu = measure_units(cfg)
     ctx.bundle["units"] = {
         "system": mu.system,
+        "description": mu.description,
         "length": mu.length,
         "volume": mu.volume,
         "tonnage": mu.tonnage,
@@ -161,6 +165,13 @@ def prepare(
         "excluded_rows": excluded,
         "rows_analysed": int(len(bm) - excluded["air"]),
     }
+    if "units" not in cfg.model_fields_set:
+        ctx.warn(
+            "warning",
+            "settings",
+            "units is not set in the settings file, so metric is assumed. Add units: metric or "
+            "units: imperial.",
+        )
     for note in resolved.notes:
         ctx.warn("info", "columns", note)
     for col, n in report.get("sentinel_replacements", {}).items():
@@ -186,8 +197,7 @@ def prepare(
         ctx.warn(
             "info",
             "reading",
-            f"{excluded['air']:,} air block(s) used in the grid checks only (not in volumes, "
-            "tonnes or statistics).",
+            f"{excluded['air']:,} air block(s) left out of volumes, tonnes and statistics.",
         )
 
     with ctx.timed("grid_setup"):

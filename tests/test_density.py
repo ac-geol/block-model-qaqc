@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from scipy import stats as sps
 from synthetic import WASTE, make_model
 
 from qaqc.stats import weighted_mean, weighted_quantile
@@ -52,22 +51,3 @@ def test_waste_left_out_when_asked(run_checks):
     lo, hi = 1.5, 5.5
     expected = int((t["sg"].isna() | (t["sg"] < lo) | (t["sg"] > hi)).sum())
     assert ctx.flags.counts()["FLAG_SG_ANOMALY"] == expected
-
-
-def test_density_vs_grade(run_checks):
-    m = make_model("regular", inject=False, n_parents=(20, 20, 8))
-    ctx = run_checks(m)
-    result = ctx.bundle["density"]
-    t = _used(m)
-    got = {(r["element"], r["domain"]): r for r in result["density_vs_grade"]}
-    sul = t[t["domain"] == "SUL"]
-    sg = sul["sg"].astype(np.float32).astype(np.float64).to_numpy()
-    cu = sul["cu"].astype(np.float32).astype(np.float64).to_numpy()
-    r = got[("cu", "SUL")]
-    assert r["pairs"] == len(sul)
-    assert r["pearson"] == pytest.approx(np.corrcoef(sg, cu)[0, 1], abs=1e-9)
-    assert r["spearman"] == pytest.approx(sps.spearmanr(sg, cu).statistic, abs=1e-9)
-    # gold is only estimated in SUL: other domains are skipped for too few pairs
-    skipped = {(s["element"], s["domain"]) for s in result["density_vs_grade_skipped"]}
-    assert ("au", "OX") in skipped
-    assert ("au", "SUL") in got

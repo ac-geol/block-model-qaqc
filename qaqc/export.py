@@ -89,7 +89,7 @@ def _write_csv(path: Path, df: pd.DataFrame) -> None:
 
 
 def flag_reasons(active: pd.DataFrame) -> pd.Series:
-    """Text like ``DUP_CENTROID;OFF_GRID`` per row from 0/1 flag columns (no row-wise apply)."""
+    """Text like ``SG_ANOMALY;NEG_CU`` per row from 0/1 flag columns (no row-wise apply)."""
     reasons = np.full(len(active), "", dtype=object)
     for col in active.columns:
         label = col.removeprefix("FLAG_") + ";"

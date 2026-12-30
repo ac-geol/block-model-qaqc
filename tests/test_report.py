@@ -8,13 +8,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 import pytest
 from conftest import deep_update
 from synthetic import make_model
 
-from qaqc import config, figures, pipeline, report
+from qaqc import config, pipeline, report
 from qaqc.context import AuditContext, prepare
 from qaqc.demo import make_demo_project
 from qaqc.export import ExportError
@@ -97,34 +96,11 @@ def test_cdn_mode_has_no_embedded_plotly(tmp_path):
     assert len(text) < 1_000_000
 
 
-def test_downsample_is_bounded_stratified_and_repeatable():
-    labels = np.array(["A"] * 9000 + ["B"] * 900 + ["C"] * 100)
-    a = figures.downsample_indices(labels, 500, seed=1)
-    assert len(a) <= 500 and len(set(a)) == len(a)
-    assert np.array_equal(a, figures.downsample_indices(labels, 500, seed=1))
-    assert {"A", "B", "C"} <= set(labels[a])
-    assert (labels[a] == "C").sum() >= 10  # a small domain stays visible
-    assert len(figures.downsample_indices(labels, 20000)) == len(labels)  # nothing to cut
-
-
-def test_scatter_honours_max_scatter_points(tmp_path):
-    ctx, _ = _run(
-        tmp_path, "sub_blocked", "datamine", settings={"report": {"max_scatter_points": 300}}
-    )
-    fig = ctx.figures["density_vs_grade"]
-    n = sum(len(t.x) for t in fig.data)
-    assert 0 < n <= 300
-    ctx2, _ = _run(tmp_path / "b", "sub_blocked", "datamine")
-    assert sum(len(t.x) for t in ctx2.figures["density_vs_grade"].data) > n
-
-
-def test_density_vs_grade_log_axis(tmp_path):
-    ctx, _ = _run(tmp_path, "regular", "generic")
-    fig = ctx.figures["density_vs_grade"]
-    axes = [fig.layout[k] for k in fig.layout if k.startswith("xaxis")]
-    assert axes and all(a.type == "log" for a in axes)
-    assert all(min(t.x) > 0 for t in fig.data)  # zero and negative grades left off
-    assert "not shown" in fig.layout.title.text  # the planted negative grades are counted
+def test_density_against_grade_is_gone(reports):
+    for ctx, text in reports.values():
+        assert "density_box" in ctx.figures and "density_vs_grade" not in ctx.figures
+        assert "density_vs_grade" not in ctx.bundle["density"]
+        assert "Pearson" not in text
 
 
 def _drop_columns(model, folder: Path) -> None:
@@ -204,7 +180,7 @@ def test_flag_register_does_not_need_export(reports):
     assert not (out / "audit_bundle.json").exists()  # export has not run
     for name in ctx.flags.info():
         assert name in text
-    assert "FLAG_DUP_CENTROID = 1" in text  # default Leapfrog filter template
+    assert "FLAG_SG_ANOMALY = 1" in text  # default Leapfrog filter template
 
 
 def test_pipeline_writes_report_before_export(tmp_path):

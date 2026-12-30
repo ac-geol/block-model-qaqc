@@ -75,7 +75,7 @@ def _demo_command(args: argparse.Namespace) -> int:
 
     folder = Path(args.folder) if args.folder else REPO_ROOT / "demo_project"
     try:
-        config_path = make_demo_project(folder)
+        config_path = make_demo_project(folder, units=args.units)
     except FileNotFoundError as err:
         print(f"\nThe demo could not start:\n{err}\n", file=sys.stderr)
         return 2
@@ -106,6 +106,7 @@ def _run_command(args: argparse.Namespace) -> int:
     counts = {n: c for n, c in ctx.flags.counts().items() if c}
     by_sev = {s: sum(w.severity == s for w in ctx.warnings) for s in ("error", "warning", "info")}
     print(f"\n{ctx.cfg.project_name}: {len(ctx.bm):,} blocks checked.")
+    print(f"Units: {ctx.bundle['units']['description']}.")
     print(f"Messages: {by_sev['error']} error(s), {by_sev['warning']} warning(s).")
     for w in sorted(ctx.warnings, key=lambda w: w.severity != "error"):
         if w.severity in ("error", "warning"):
@@ -148,6 +149,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_demo = sub.add_parser("demo", help="run every check on a small made-up model")
     p_demo.add_argument("folder", nargs="?", help="where to write the demo (default: demo_project)")
+    p_demo.add_argument(
+        "--units", choices=("metric", "imperial"), default="metric", help="units of the demo model"
+    )
     p_demo.add_argument("--open", action="store_true", help="open the report when finished")
 
     args = parser.parse_args(argv)
