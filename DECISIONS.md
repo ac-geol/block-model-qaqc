@@ -27,7 +27,7 @@ samples, which have not been supplied yet.
    origin columns). If no corner is known it rotates about (0, 0, 0). Rotation convention:
    azimuth is the bearing of the model +Y axis, clockwise from grid north (see
    `qaqc/grid.py`).
-7. **Sub-block estimation support check (spec 7.2, check 6).** Only runs when
+7. *(Removed, decision 66.)* **Sub-block estimation support check (spec 7.2, check 6).** Only runs when
    `expected_estimation_support` is set. It works in both directions, parent by parent. If
    `parent` is declared, a parent whose sub-blocks have different grades is flagged. If
    `subblock` is declared, a parent with two or more sub-blocks that all have the same grade
@@ -74,7 +74,8 @@ samples, which have not been supplied yet.
     method columns are set aside first (for example `NN_CU_NS` when `OK_CU_NS` exists). Then
     columns from the same method as the main estimate are preferred. Only if a choice remains
     is it an error (spec 5.6, last paragraph).
-19. **Air blocks.** These are kept in the geometry checks (duplicates, off-grid, parent
+19. *(Updated by decision 66: of the geometry checks, only the percentage check remains.)*
+    **Air blocks.** These are kept in the geometry checks (duplicates, off-grid, parent
     overfill, percentage closure), because a broken grid matters wherever it is. They are
     left out of volume, tonnage, statistics, density, grade, classification and support
     checks. Blocks switched off by an Isatis selection column (value 0) are left out of
@@ -137,14 +138,14 @@ samples, which have not been supplied yet.
     columns: the most common gap between neighbouring block centres along each axis.
 33. **Blocks with no X, Y or Z value** are left out of the grid checks and reported as an
     error-level warning. The spec does not cover this case.
-34. **Sub-block grade check (spec 7.2, check 6).** Sub-blocks are grouped by parent cell and
+34. *(Removed, decision 66.)* **Sub-block grade check (spec 7.2, check 6).** Sub-blocks are grouped by parent cell and
     domain, as the spec says. A group needs at least two sub-blocks with a grade to count. When
     a group does not match the declared support, all of its non-air blocks are flagged.
 35. **Density table by domain.** The percentiles and standard deviation are volume-weighted,
     like the mean. The spec only says "volume-weighted mean".
 36. **Percentage below topography (`topo_pct`)** uses the same 0-1 or 0-100 scale as the
     percentage column.
-37. **Warning when most blocks are off the grid.** If more than half the blocks fail the
+37. *(Removed, decision 66.)* **Warning when most blocks are off the grid.** If more than half the blocks fail the
     off-grid check, an error-level warning says the origin or parent cell size is probably
     wrong. This makes a bad setting obvious instead of producing thousands of flags.
 38. **Isatis files with no X/Y/Z columns — to verify.** Block centres are rebuilt from the
@@ -290,13 +291,45 @@ samples, which have not been supplied yet.
     total, so the total can be compared directly with a published statement. Before this
     change, Unclassified blocks were included in the total.
 
+## Changed after your review (29 Dec 2026)
+
+66. **Simpler grid and geometry section** (your decision: problems are never expected there).
+    - Removed: duplicate blocks, blocks off the grid, overfilled parent blocks and the
+      sub-block grade check, with their flags (`FLAG_DUP_CENTROID`, `FLAG_OFF_GRID`,
+      `FLAG_PARENT_OVERFILL`, `FLAG_SUBBLOCK_SUPPORT_MISMATCH`).
+    - Kept: model type, block size, extents, total volume and tonnage, and the optional
+      comparison with wireframe volumes. The other checks need the volumes and tonnes.
+    - Kept (your request): the percentage model check, `FLAG_PCT_ANOMALY`. It now appears only
+      for percentage models.
+    - Settings removed: `model: expected_estimation_support`, `model: subblock_grid_check` and
+      `tolerances: subblock_grade_std`. A settings file that still has them stops with a
+      message saying to delete them.
+    - Trade-off: duplicated blocks are counted twice in the tonnage without a flag, except in
+      percentage models where they take the parent block above 100%.
+67. **Column summary** (your request). The first tab of the report lists every column in the
+    file, including columns no check uses.
+    - It covers all rows of the file, including air blocks and rows switched off by a selection
+      column. Nothing is flagged.
+    - Category columns show every value with its number of blocks. The report shows up to 200
+      values for a column; `audit_bundle.json` has them all. Above 10,000 different values (for
+      example block IDs) the values are not listed.
+    - Number columns show the minimum and maximum. Placeholders (such as -99) and text are left
+      out and counted on their own.
+    - Domain, class, search pass, status and selection are always categories. Other recognised
+      columns are numbers. A column no check uses is a category if it is mostly text, or if it
+      holds whole numbers with 20 different values or fewer. `column_summary` in the settings
+      changes the limit or fixes the choice for a column.
+    - Domain and class values equal to a placeholder number (such as -99) are listed as values,
+      because the checks treat them as codes.
+    - The totals are collected while the file is read, so the file is not read twice.
+
 ## Open — to settle in a later milestone
 
 - **Header layouts marked "to verify"** (Isatis, Leapfrog, Datamine IJK order) need real
   export samples.
 - **Rotated models** are not supported yet (decision 26).
-- **Idea, on hold: read Datamine `.dm` block models directly** (raised 26 Dec 2026). Revisit
-  only if there is sign-off to keep working on the tool. Not started.
+- **Next: read Datamine `.dm` block models directly** (raised 26 Dec 2026, agreed 29 Dec 2026).
+  Not started. Waiting for the sample files listed under "Needed first".
     - Today the tool reads CSV only, so `.dm` models have to be exported to CSV first.
     - Preferred approach: add a `.dm` reader to the tool, so no Datamine licence is needed to
       run it. The settings file would point at the `.dm` file in place of the CSV.

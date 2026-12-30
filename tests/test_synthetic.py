@@ -17,17 +17,6 @@ P = DEFAULT_PLANTS
 def test_planted_counts(kind, rotation):
     m = make_model(kind, rotation_deg=rotation)
     f = m.expected["flags"]
-    assert f["FLAG_DUP_CENTROID"] == 2 * P["duplicates"]
-    if kind == "sub_blocked":
-        assert f["FLAG_OFF_GRID"] == P["subblock_crossing"]
-        assert m.expected["flags_with_subblock_grid_check"]["FLAG_OFF_GRID"] == (
-            P["subblock_crossing"] + P["subblock_misaligned"]
-        )
-        # duplicated full parents and parents given an extra sub-block: 2 rows each
-        assert f["FLAG_PARENT_OVERFILL"] == 2 * (P["duplicates"] + P["overfill"])
-        assert m.expected["overfill_parent_count"] == P["duplicates"] + P["overfill"]
-    else:
-        assert f["FLAG_OFF_GRID"] == P["off_grid"]
     if kind == "percentage":
         assert f["FLAG_PCT_ANOMALY"] == (
             2 * P["duplicates"] + P["pct_over_1"] + P["pct_negative"] + 2 * P["pct_sum_over_1"]
@@ -55,8 +44,6 @@ def test_planted_counts(kind, rotation):
 @pytest.mark.parametrize("kind", KINDS)
 def test_clean_model_has_no_problems(kind):
     m = make_model(kind, inject=False, rotation_deg=25.0)
-    assert m.expected["flags"]["FLAG_DUP_CENTROID"] == 0
-    assert m.expected["flags"]["FLAG_OFF_GRID"] == 0
     for name, count in m.expected["flags"].items():
         assert count == 0, name
 
@@ -99,13 +86,11 @@ def test_repeatable_with_seed():
 
 
 def test_precision_model_builds():
-    """0.5 m sub-blocks at northing 7,000,000.25 (used for the false-positive test in M1)."""
+    """0.5 m sub-blocks at northing 7,000,000.25."""
     m = make_model(
         "sub_blocked", origin=(500000.0, 7000000.25, 0.0), parent_size=(1.0, 1.0, 1.0), inject=False
     )
     assert m.truth["sx"].min() == 0.5
-    assert m.expected["flags"]["FLAG_DUP_CENTROID"] == 0
-    assert m.expected["flags"]["FLAG_PARENT_OVERFILL"] == 0
 
 
 def test_subblock_support_modes():

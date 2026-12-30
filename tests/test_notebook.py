@@ -26,12 +26,14 @@ def test_notebook_runs_in_demo_mode():
     client.execute()  # raises CellExecutionError if any cell fails
 
     text = "".join(
-        str(out.get("data", {}).get("text/plain", "")) + str(out.get("text", ""))
+        str(out.get("data", {}).get("text/plain", ""))
+        + str(out.get("data", {}).get("text/html", ""))
+        + str(out.get("text", ""))
         for cell in nb.cells
         if cell.cell_type == "code"
         for out in cell.get("outputs", [])
     )
-    assert "FLAG_DUP_CENTROID" in text
+    assert "Different values" in text and "WEATHERED" in text  # column summary
     assert "FLAG_SG_ANOMALY" in text
 
 

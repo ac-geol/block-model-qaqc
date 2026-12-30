@@ -12,12 +12,13 @@ from types import ModuleType
 
 from qaqc import config, export
 from qaqc.context import AuditContext, prepare
-from qaqc.modules import classification, density, geometry, grades, support
+from qaqc.modules import classification, columns, density, geometry, grades, support
 
 logger = logging.getLogger(__name__)
 
-# Order matters: geometry adds block volumes and tonnes that the later modules use.
+# Order matters: geometry adds block volumes and tonnes that the modules after it use.
 MODULES: dict[str, ModuleType] = {
+    "columns": columns,
     "geometry": geometry,
     "density": density,
     "grades": grades,
@@ -32,7 +33,8 @@ def run_checks(ctx: AuditContext, modules: list[str] | None = None) -> AuditCont
     unknown = [n for n in names if n not in MODULES]
     if unknown:
         raise ValueError(f"Unknown check module(s): {unknown}. Known: {list(MODULES)}")
-    if names and names[0] != "geometry" and "_VOL" not in ctx.bm.columns:
+    needs_volumes = set(names) - {"columns", "geometry"}
+    if needs_volumes and "geometry" not in names and "_VOL" not in ctx.bm.columns:
         names = ["geometry", *names]
     for name in MODULES:  # keep the fixed order whatever order was asked for
         if name in names:

@@ -259,11 +259,7 @@ COMPOSITE_COLUMNS: dict[str, dict[str, str]] = {
 
 # Planted problem counts (each on separate blocks).
 DEFAULT_PLANTS: dict[str, int] = {
-    "duplicates": 3,  # rows copied (each gives 2 flagged rows)
-    "off_grid": 4,  # regular / percentage: block moved 0.3 x block size in X
-    "subblock_crossing": 3,  # sub-blocked: sub-block moved 1 m so it crosses its parent edge
-    "subblock_misaligned": 2,  # sub-blocked: sub-block moved 1 m inside its parent
-    "overfill": 3,  # sub-blocked: extra sub-block added to a full parent
+    "duplicates": 3,  # percentage: rows copied, so the parent adds up to 200% (2 flagged rows)
     "pct_over_1": 2,  # percentage: pct 1.2 on a one-row parent
     "pct_negative": 1,  # percentage: pct -0.1
     "pct_sum_over_1": 2,  # percentage: two-row parent summing to 1.1
@@ -495,8 +491,6 @@ def _build_geometry(
                         )
                     )
     g = pd.DataFrame(rows)
-    g["off_grid"] = False
-    g["off_subgrid"] = False
     g["planted"] = ""
     return g
 
@@ -632,7 +626,8 @@ def make_model(
         kind: ``regular``, ``sub_blocked`` or ``percentage``.
         rotation_deg: Bearing of the model +Y axis, clockwise from north.
         origin: Real-world model corner (also the rotation pivot).
-        n_parents: Number of parent cells along model X, Y, Z (at least 8 x 8 x 6).
+        n_parents: Number of parent cells along model X, Y, Z (at least 8 x 8 x 6,
+            and about 10 x 10 x 6 to fit every planted problem).
         seed: Random seed (results are fully repeatable).
         style: Column naming style: ``generic``, ``datamine``, ``isatis`` or ``leapfrog``.
         parent_size: Parent cell size along model X, Y, Z.
@@ -711,7 +706,7 @@ def make_model(
     cells: dict[tuple[int, str], str] = {}  # (row, standard column) -> text written instead
     columns = _style_columns(style, kind)
     if inject:
-        g, cells, injected = _plant(g, kind, n, ps, plants, rng, hole_cols, columns, style)
+        g, cells, injected = _plant(g, kind, plants, rng, hole_cols, columns, style)
     if style == "leapfrog":  # Leapfrog writes "Outside" for blocks with no value in air
         air_rows = np.flatnonzero((g["domain"] == AIR).to_numpy())
         for r in air_rows:
@@ -857,15 +852,12 @@ class _Picker:
 def _plant(
     g: pd.DataFrame,
     kind: str,
-    n: tuple[int, int, int],
-    ps: tuple[float, float, float],
     plants: dict[str, int],
     rng: np.random.Generator,
     hole_cols: set[tuple[int, int]],
     columns: dict[str, str],
     style: str,
 ) -> tuple[pd.DataFrame, dict[tuple[int, str], str], dict[str, int]]:
-    dx, dy, dz = ps
     injected: dict[str, int] = {}
     cells: dict[tuple[int, str], str] = {}
     pk = _Picker(g, rng, hole_cols)
@@ -881,43 +873,13 @@ def _plant(
         g.loc[rows, "planted"] = [f"{p};{label}" if p else label for p in g.loc[rows, "planted"]]
         injected[label] = injected.get(label, 0) + len(rows)
 
-    # --- geometry --------------------------------------------------------------------------
-    rows = pk.pick(free & single & mineral, plants["duplicates"], "duplicates", whole_parent=True)
-    mark(rows, "duplicate")
-    extra_rows.append(g.loc[rows].copy())
-
-    if kind in ("regular", "percentage"):
-        rows = pk.pick(free & single & mineral, plants["off_grid"], "off-grid", whole_parent=True)
-        g.loc[rows, "xl"] += 0.3 * dx
-        g.loc[rows, "off_grid"] = True
-        mark(rows, "off_grid")
-
-    if kind == "sub_blocked":
-        edge_sub = free & (g["sub_i"].to_numpy() == 1) & (g["sz"].to_numpy() < dz)
-        rows = pk.pick(
-            edge_sub, plants["subblock_crossing"], "crossing sub-blocks", whole_parent=True
-        )
-        g.loc[rows, "xl"] += 1.0
-        g.loc[rows, ["off_grid", "off_subgrid"]] = True
-        mark(rows, "subblock_crossing")
-        rows = pk.pick(
-            edge_sub, plants["subblock_misaligned"], "misaligned sub-blocks", whole_parent=True
-        )
-        g.loc[rows, "xl"] -= 1.0
-        g.loc[rows, "off_subgrid"] = True
-        mark(rows, "subblock_misaligned")
-
-        rows = pk.pick(free & single & mineral, plants["overfill"], "overfill", whole_parent=True)
-        add = g.loc[rows].copy()
-        add["xl"] = add["I"] * dx + dx / 4
-        add["yl"] = add["J"] * dy + dy / 4
-        add["zl"] = add["K"] * dz + dz / 4
-        add[["sx", "sy", "sz"]] = (dx / 2, dy / 2, dz / 2)
-        add["planted"] = "overfill_extra"
-        mark(rows, "overfill")
-        extra_rows.append(add)
-
+    # --- percentages ------------------------------------------------------------------------
     if kind == "percentage":
+        rows = pk.pick(
+            free & single & mineral, plants["duplicates"], "duplicates", whole_parent=True
+        )
+        mark(rows, "duplicate")
+        extra_rows.append(g.loc[rows].copy())
         rows = pk.pick(free & single & mineral, plants["pct_over_1"], "pct > 1", whole_parent=True)
         g.loc[rows, "pct"] = 1.2
         mark(rows, "pct_over_1")
@@ -992,9 +954,7 @@ def _plant(
 
     if extra_rows:
         add = pd.concat(extra_rows, ignore_index=True)
-        add["planted"] = np.where(
-            add["planted"].str.contains("overfill_extra"), "overfill_extra", "duplicate_copy"
-        )
+        add["planted"] = "duplicate_copy"
         g = pd.concat([g, add], ignore_index=True)
     return g, cells, injected
 
@@ -1151,25 +1111,8 @@ def _expected(
     # --- excluded rows -----------------------------------------------------------------------
     out["excluded_rows"] = {"selection": int((~sel).sum()), "air": int((sel & air).sum())}
 
-    # --- geometry (all selected rows, air included) -----------------------------------------
-    key_cols = ["xl", "yl", "zl"] + (["domain"] if kind == "percentage" else [])
-    keys = g.loc[sel, key_cols].copy()
-    for c in ("xl", "yl", "zl"):
-        keys[c] = np.round(keys[c].to_numpy() / tol.coord_snap).astype(np.int64)
-    flags["FLAG_DUP_CENTROID"] = int(keys.duplicated(keep=False).sum())
-    flags["FLAG_OFF_GRID"] = int((g["off_grid"].to_numpy() & sel).sum())
-    out["flags_with_subblock_grid_check"] = {
-        "FLAG_OFF_GRID": int(((g["off_grid"] | g["off_subgrid"]).to_numpy() & sel).sum())
-    }
+    # --- percentages (all selected rows, air included) --------------------------------------
     s = g[sel]
-    parent_vol = (
-        float(s["sx"].max() * s["sy"].max() * s["sz"].max()) if kind == "sub_blocked" else None
-    )
-    if kind == "sub_blocked":
-        vsum = s.groupby(["I", "J", "K"])["vol"].transform("sum").to_numpy()
-        over = vsum > parent_vol * (1 + tol.overfill_frac)
-        flags["FLAG_PARENT_OVERFILL"] = int(over.sum())
-        out["overfill_parent_count"] = int(s.loc[over, ["I", "J", "K"]].drop_duplicates().shape[0])
     if kind == "percentage":
         psum = s.groupby(["I", "J", "K"])["pct"].transform("sum").to_numpy()
         p = s["pct"].to_numpy()

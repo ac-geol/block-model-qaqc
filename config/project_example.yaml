@@ -23,7 +23,8 @@ paths:
   block_model_csv: ../data/block_model.csv   # the block model export (CSV file)
   output_dir: ../qaqc_outputs/                # the report and other results are written here
 
-# Domain codes that are waste or air. Air blocks are only used in the grid checks.
+# Domain codes that are waste or air. Air blocks are left out of
+# volumes, tonnes and statistics.
 domains:
   waste_codes: ["0", "99", "999", "WASTE", "OVB", "UNMIN"]
   air_codes: ["AIR"]

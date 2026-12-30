@@ -75,6 +75,9 @@ def test_imperial_defaults():
         ({"elements": {"cu": {"canonical_unit": "pct"}}}, "elements > cu > canonical_unit"),
         ({"elements": {"cu": {"diagnostic_cutoff": 0.5}}}, "renamed to cutoff"),
         ({"tolerances": {"coord_snap_m": 0.001}}, "coord_snap"),
+        ({"model": {"subblock_grid_check": True}}, "sub-block checks were dropped"),
+        ({"model": {"expected_estimation_support": None}}, "sub-block checks were dropped"),
+        ({"tolerances": {"subblock_grade_std": 0.1}}, "sub-block checks were dropped"),
     ],
 )
 def test_old_settings_get_a_clear_message(old, hint):

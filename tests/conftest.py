@@ -10,9 +10,10 @@ from synthetic import SyntheticModel
 
 from qaqc import config
 from qaqc.context import AuditContext, prepare
-from qaqc.modules import classification, density, geometry, grades, support
+from qaqc.modules import classification, columns, density, geometry, grades, support
 
 MODULES = {
+    "columns": columns,
     "geometry": geometry,
     "density": density,
     "grades": grades,

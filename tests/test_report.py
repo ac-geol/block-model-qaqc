@@ -204,7 +204,7 @@ def test_flag_register_does_not_need_export(reports):
     assert not (out / "audit_bundle.json").exists()  # export has not run
     for name in ctx.flags.info():
         assert name in text
-    assert "FLAG_DUP_CENTROID = 1" in text  # default Leapfrog filter template
+    assert "FLAG_SG_ANOMALY = 1" in text  # default Leapfrog filter template
 
 
 def test_pipeline_writes_report_before_export(tmp_path):

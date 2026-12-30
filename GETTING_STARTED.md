@@ -155,9 +155,16 @@ These files are written to the `output_dir` folder from your settings file:
 | `flagged_blocks_leapfrog.csv` | Every flagged block, as points to import into Leapfrog. The report's *Flag register* tab gives a filter for each flag. |
 | `audit_bundle.json` | Every result in one file, for records and for comparing model versions. |
 
-Start with the **Overview** tab of the report. It has a status summary and the warnings. It
-also shows which column of your file was used for what. Check that table first: if a column
-was matched wrongly, every later result is affected.
+The report opens on the **Column summary** tab. It lists every column in your file:
+
+- **Category columns** (domains, classes, rock codes and so on): every value, with its number
+  of blocks. Look for codes you don't expect, or the same code spelled two ways.
+- **Number columns**: the lowest and highest value. Look for values that can't be right.
+  Placeholders such as -99 are left out of the range and counted on their own.
+
+Then open the **Overview** tab. It has a status summary and the warnings. It also shows which
+column of your file was used for what. Check that table: if a column was matched wrongly, every
+later result is affected.
 
 ---
 
@@ -172,6 +179,7 @@ was matched wrongly, every later result is affected.
 | `More than one column could be ...` | The tool can't tell which column to use. Copy the line it suggests into your settings file. |
 | `Cannot open ... close it and try again` | The file is open in Excel or a browser. Close it and run again. |
 | `Rotated block models are not supported yet` | The model is rotated. Rotated models can't be checked yet. |
+| A column is in the wrong table of the column summary | Add it to your settings file, for example `column_summary: {as_categories: ["ROCKCODE"]}` (or `as_numbers`). |
 | Results look wrong for units | Check `units:` (metric or imperial) and each element's `unit:` in the settings file. |
 | Need to run it again | Drag the settings file onto `run_qaqc.bat` again. Close the old report in Excel or the browser first. |
 

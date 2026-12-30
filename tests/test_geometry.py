@@ -1,4 +1,4 @@
-"""Grid set-up and geometry checks against the synthetic models (exact counts)."""
+"""Grid set-up, volumes and the percentage check against the synthetic models (exact counts)."""
 
 from __future__ import annotations
 
@@ -13,13 +13,7 @@ from synthetic import make_model
 
 from qaqc.grid import GridError, RotationNotSupported
 
-GEOMETRY_FLAGS = (
-    "FLAG_DUP_CENTROID",
-    "FLAG_OFF_GRID",
-    "FLAG_PARENT_OVERFILL",
-    "FLAG_PCT_ANOMALY",
-    "FLAG_SG_ANOMALY",
-)
+GEOMETRY_FLAGS = ("FLAG_PCT_ANOMALY", "FLAG_SG_ANOMALY")
 
 
 def _with_csv(m, frame: pd.DataFrame):
@@ -51,14 +45,10 @@ def test_flag_counts(run_checks, kind, style):
     for flag in GEOMETRY_FLAGS:
         if flag in m.expected["flags"]:
             assert counts[flag] == m.expected["flags"][flag], flag
-    assert counts["FLAG_DUP_CENTROID"] == 2 * m.injected["duplicate"]
+        else:
+            assert flag not in counts, flag
     sg = ctx.bundle["density"]["anomalies"]
     assert {k: sg[k] for k in ("missing", "low", "high")} == m.expected["sg_breakdown"]
-    if kind == "sub_blocked":
-        assert (
-            ctx.bundle["geometry"]["overfill"]["parent_cells"]
-            == m.expected["overfill_parent_count"]
-        )
     assert ctx.grid.model_type == kind
     assert ctx.grid.origin == pytest.approx(m.grid["origin"], abs=1e-9)
     assert ctx.grid.parent_size == pytest.approx(m.grid["parent_size"])
@@ -70,26 +60,22 @@ def test_clean_models_have_no_flags(run_checks, kind, style):
     assert {f: n for f, n in ctx.flags.counts().items() if n} == {}
 
 
-@pytest.mark.parametrize("style", ["generic", "leapfrog", "datamine"])
-def test_subblock_grid_check(run_checks, style):
-    m = make_model("sub_blocked", style=style)
-    ctx = run_checks(m, settings={"model": {"subblock_grid_check": True}})
-    expected = m.expected["flags_with_subblock_grid_check"]["FLAG_OFF_GRID"]
-    assert ctx.flags.counts()["FLAG_OFF_GRID"] == expected
-    assert expected == m.injected["subblock_crossing"] + m.injected["subblock_misaligned"]
+def test_percentage_problems_are_counted(run_checks):
+    m = make_model("percentage")
+    p = run_checks(m).bundle["geometry"]["percentage"]
+    assert p["rows_out_of_range"] == m.injected["pct_over_1"] + m.injected["pct_negative"]
+    # copied rows, single rows above 100%, and pairs that add up to more than 100%
+    assert p["parent_cells_over_100pct"] == (
+        m.injected["duplicate"] + m.injected["pct_over_1"] + m.injected["pct_sum_over_1"]
+    )
 
 
-@pytest.mark.parametrize("grid_check", [False, True])
-def test_precision_half_metre_subblocks(run_checks, grid_check):
-    """0.5 m sub-blocks at northing 7,000,000.25 give no false off-grid or duplicate flags."""
+def test_half_metre_subblocks_find_the_right_grid(run_checks):
+    """0.5 m sub-blocks at northing 7,000,000.25."""
     m = make_model(
         "sub_blocked", origin=(500000.0, 7000000.25, 0.0), parent_size=(1.0, 1.0, 1.0), inject=False
     )
-    ctx = run_checks(m, settings={"model": {"subblock_grid_check": grid_check}})
-    counts = ctx.flags.counts()
-    assert counts["FLAG_OFF_GRID"] == 0
-    assert counts["FLAG_DUP_CENTROID"] == 0
-    assert counts["FLAG_PARENT_OVERFILL"] == 0
+    ctx = run_checks(m)
     assert ctx.grid.origin == pytest.approx((500000.0, 7000000.25, 0.0), abs=1e-9)
     assert ctx.grid.min_subblock_size == (0.5, 0.5, 0.5)
 
@@ -119,7 +105,7 @@ def test_coords_already_local_skip_rotation(run_checks):
     ctx = run_checks(
         m, settings={"model": {"rotation": {"azimuth_deg": 30.0}, "coords_are_local": True}}
     )
-    assert ctx.flags.counts()["FLAG_OFF_GRID"] == m.expected["flags"]["FLAG_OFF_GRID"]
+    assert ctx.grid.origin == pytest.approx(m.grid["origin"])
 
 
 # --- grid values -------------------------------------------------------------------------------
@@ -133,13 +119,11 @@ def test_origin_ignores_a_stray_block(run_checks):
     m2 = _with_csv(m, pd.concat([frame, stray], ignore_index=True))
     ctx = run_checks(m2)
     assert ctx.grid.origin == pytest.approx(m.grid["origin"])
-    assert ctx.flags.counts()["FLAG_OFF_GRID"] == m.expected["flags"]["FLAG_OFF_GRID"] + 1
 
 
-def test_wrong_origin_is_reported(run_checks):
+def test_origin_from_settings_is_used(run_checks):
     m = make_model("regular")
     ctx = run_checks(m, settings={"model": {"grid_origin": [500003.0, 7000000.0, 0.0]}})
-    assert any("off the model grid" in msg for msg in _messages(ctx, "error"))
     assert ctx.grid.sources["origin"] == "config"
 
 
@@ -211,47 +195,3 @@ def test_wireframe_volumes(run_checks):
     assert rows["OX"]["model_volume"] == pytest.approx(ox)
     assert rows["OX"]["difference_pct"] == pytest.approx((1 / 1.02 - 1) * 100)
     assert rows["SUL"]["wireframe_volume"] == 1000.0
-
-
-# --- sub-block estimation support --------------------------------------------------------------
-
-
-def _expected_support_flags(m, declared: str, tol: float = 1e-4) -> int:
-    t = m.truth
-    t = t[t["selected"] & ~t["is_air"]]
-    bad = pd.Series(False, index=t.index)
-    for el in ("cu", "au"):
-        v = t[el].astype(np.float32).astype(np.float64)
-        grp = t.assign(v=v).groupby(["I", "J", "K", "domain"])["v"]
-        n = grp.transform("count")
-        sd = grp.transform(
-            lambda s: (
-                np.sqrt(np.mean((s.dropna() - s.dropna().mean()) ** 2))
-                if s.notna().sum()
-                else np.nan
-            )
-        )
-        varying = (n >= 2) & (sd > tol)
-        same = (n >= 2) & ~(sd > tol)
-        bad |= varying if declared == "parent" else same
-    return int(bad.sum())
-
-
-@pytest.mark.parametrize("support", ["parent", "subblock"])
-def test_subblock_support_observed(run_checks, support):
-    ctx = run_checks(make_model("sub_blocked", subblock_support=support, inject=False))
-    info = ctx.bundle["geometry"]["subblock_support"]
-    assert info["elements"]["cu"]["observed_support"] == support
-    assert ctx.flags.counts()["FLAG_SUBBLOCK_SUPPORT_MISMATCH"] == 0  # nothing declared
-
-
-@pytest.mark.parametrize("support", ["parent", "subblock"])
-@pytest.mark.parametrize("declared", ["parent", "subblock"])
-def test_subblock_support_mismatch_flag(run_checks, support, declared):
-    m = make_model("sub_blocked", subblock_support=support)
-    ctx = run_checks(m, settings={"model": {"expected_estimation_support": declared}})
-    assert ctx.flags.counts()["FLAG_SUBBLOCK_SUPPORT_MISMATCH"] == _expected_support_flags(
-        m, declared
-    )
-    if support != declared:
-        assert ctx.flags.counts()["FLAG_SUBBLOCK_SUPPORT_MISMATCH"] > 0
