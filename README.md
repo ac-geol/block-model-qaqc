@@ -17,7 +17,7 @@ are in `DECISIONS.md`.
 |---|---|
 | Column summary | Every column in the file: all values of the code and text columns, and the lowest and highest value of the number columns. Nothing is flagged; it is there for you to read |
 | Volumes and tonnes | Model type, block size, extents, total volume and tonnage. Percentage models only: percentages below 0 or above 100%, alone or added up per parent block |
-| Density | Missing density, or density outside the allowed range |
+| Density | Missing density, density outside the allowed range, or density that looks like the wrong unit; statistics by domain |
 | Grades | Negative grades, grades above a ceiling, missing grades, grade in waste above a cutoff; statistics and contained metal by domain |
 | Classification | Codes not recognised, unclassified mineralised blocks; tonnage, grade and metal by class; the resource statement rebuilt above a cutoff |
 | Estimation details | Measured and Indicated blocks that fail your classification criteria (search pass, samples, holes, slope of regression, kriging efficiency) |
@@ -55,9 +55,26 @@ Written to the output folder (`paths: output_dir` in the settings file):
 
 - `config/project_example.yaml` has the settings most projects need, with a short note on
   each. Copy it for each project.
+- `config/project_example_imperial.yaml` is the same file for imperial models.
 - `config/advanced_settings_reference.yaml` lists every other setting with its default.
 - A misspelled setting is reported, not ignored. A setting from an older version gets a
   message saying what it is now called.
+
+### Metric or imperial
+
+The `units` line in the settings file switches everything: tonnage, contained metal, default
+limits and labels.
+
+| `units:` | Lengths | Density | Tonnage | Precious metals | Contained metal |
+|---|---|---|---|---|---|
+| `metric` | metres | t/m³ (same as specific gravity) | tonnes | g/t | tonnes, troy oz |
+| `imperial` | feet | short tons/ft³ | short tons | oz/ton (troy oz per short ton) | short tons, troy oz |
+
+The tool does not convert the file: the density column must already be in the unit shown. The
+run reports an error if density looks like it is in another unit (specific gravity or a tonnage
+factor in an imperial project, for example), because tonnage would be wrong. The units used are
+shown at the top of the report. To see an imperial report, run
+`python -m qaqc demo --units imperial --open`.
 
 ## Setup
 

@@ -131,7 +131,7 @@ def config_summary(cfg: config.ProjectConfig) -> pd.DataFrame:
     return _table(
         [
             ("Project", cfg.project_name),
-            ("Units", cfg.units),
+            ("Units", measure_units(cfg).description),
             ("Software", cfg.source_software),
             ("Block model CSV", _path_status(p.block_model_csv)),
             ("Output folder", str(p.output_dir)),
@@ -340,13 +340,7 @@ def density_by_domain(ctx: AuditContext) -> pd.DataFrame:
     rows = ctx.bundle["density"].get("by_domain", [])
     if not rows:
         return pd.DataFrame()
-    return pd.DataFrame(rows).set_index("domain").round(3)
-
-
-def density_vs_grade(ctx: AuditContext) -> pd.DataFrame:
-    """Correlation between density and grade per element and domain."""
-    rows = ctx.bundle["density"].get("density_vs_grade", [])
-    return pd.DataFrame(rows).round(3) if rows else pd.DataFrame()
+    return pd.DataFrame(rows).set_index("domain").round(measure_units(ctx.cfg).density_decimals)
 
 
 def _records(rows: list[dict[str, Any]] | None, index: str | None = None) -> pd.DataFrame:

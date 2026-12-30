@@ -141,6 +141,7 @@ def prepare(
     mu = measure_units(cfg)
     ctx.bundle["units"] = {
         "system": mu.system,
+        "description": mu.description,
         "length": mu.length,
         "volume": mu.volume,
         "tonnage": mu.tonnage,
@@ -164,6 +165,13 @@ def prepare(
         "excluded_rows": excluded,
         "rows_analysed": int(len(bm) - excluded["air"]),
     }
+    if "units" not in cfg.model_fields_set:
+        ctx.warn(
+            "warning",
+            "settings",
+            "units is not set in the settings file, so metric is assumed. Add units: metric or "
+            "units: imperial.",
+        )
     for note in resolved.notes:
         ctx.warn("info", "columns", note)
     for col, n in report.get("sentinel_replacements", {}).items():

@@ -323,6 +323,22 @@ samples, which have not been supplied yet.
       because the checks treat them as codes.
     - The totals are collected while the file is read, so the file is not read twice.
 
+68. **Density against grade removed** (your request). The correlation table and the
+    density-against-grade plots are gone, with the setting `report: max_scatter_points`. The
+    density range check, the table by domain and the box plot by domain stay.
+69. **Units easier to set and safer** (your request; Ontario models are imperial). The switch is
+    still the one `units:` line (decision 61). Added:
+    - a ready-made imperial settings file, `config/project_example_imperial.yaml`. Changing only
+      `units:` in the metric example would leave a metric density range and gold in g/t;
+    - the units are shown at the top of the report, in the run window and in notebook step 1;
+    - the demo can be run in either system (`--units imperial`, or `DEMO_UNITS` in the
+      notebook);
+    - an error when the middle density value fits another unit: the other system, or a tonnage
+      factor (ft³ per short ton) in an imperial project. Values are never converted;
+    - warnings when the density range or a precious metal's `unit` looks left over from the
+      other system, and when `units` is missing (metric is then assumed);
+    - imperial densities are shown to 4 decimals instead of 3.
+
 ## Open — to settle in a later milestone
 
 - **Header layouts marked "to verify"** (Isatis, Leapfrog, Datamine IJK order) need real

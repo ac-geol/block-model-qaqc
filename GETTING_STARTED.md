@@ -30,7 +30,8 @@ The folder now holds the tool. You will work with these files:
 | `run_demo.bat` | Try the tool on a made-up model. |
 | `run_qaqc.bat` | Check your own model. |
 | `run_notebook.bat` | Optional: run the checks step by step in a notebook. |
-| `config\project_example.yaml` | The settings file you copy for each project. |
+| `config\project_example.yaml` | The settings file you copy for each project (metric). |
+| `config\project_example_imperial.yaml` | The same for imperial models. |
 
 ---
 
@@ -91,12 +92,16 @@ demo files are written to the `demo_project` folder.
 Each project has its own settings file. It tells the tool where your block model is and what
 your project's limits are.
 
-1. Copy `config\project_example.yaml` into your project folder, for example
-   `C:\Projects\MyMine\qaqc_settings.yaml`.
+1. Copy the example settings file into your project folder, for example as
+   `C:\Projects\MyMine\qaqc_settings.yaml`. There are two in the `config` folder:
+   - `project_example.yaml` for **metric** models (metres, t/m³, tonnes, g/t);
+   - `project_example_imperial.yaml` for **imperial** models (feet, short tons/ft³, short tons,
+     and troy ounces per short ton for precious metals), such as Ontario models.
 2. Open the copy in Notepad: right-click it, choose **Open with**, then **Notepad**.
 3. Change these lines:
    - `project_name`: any name you like, in quotes.
-   - `units`: `metric` or `imperial`.
+   - `units`: `metric` or `imperial`. Already set if you copied the matching example. If you
+     change it later, also change the density range and the precious metal limits.
    - `block_model_csv`: the full path to your block model CSV, written with **forward
      slashes**, for example `C:/Projects/MyMine/model_v3.csv`.
    - `output_dir`: the folder where the report should go, for example
@@ -180,6 +185,7 @@ later result is affected.
 | `Cannot open ... close it and try again` | The file is open in Excel or a browser. Close it and run again. |
 | `Rotated block models are not supported yet` | The model is rotated. Rotated models can't be checked yet. |
 | A column is in the wrong table of the column summary | Add it to your settings file, for example `column_summary: {as_categories: ["ROCKCODE"]}` (or `as_numbers`). |
+| `Density looks like ...` | The density column is not in the unit your `units:` setting expects, so the tonnage is wrong. Fix `units:`, or convert the density column. |
 | Results look wrong for units | Check `units:` (metric or imperial) and each element's `unit:` in the settings file. |
 | Need to run it again | Drag the settings file onto `run_qaqc.bat` again. Close the old report in Excel or the browser first. |
 

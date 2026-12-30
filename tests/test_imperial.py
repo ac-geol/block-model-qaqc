@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import dataclasses
 import io as stdio
 
 import numpy as np
 import pandas as pd
 import pytest
-from synthetic import make_model
+from synthetic import make_model, to_imperial
 
-from qaqc import pipeline, report, units
-
-T_M3_TO_ST_FT3 = 0.0312142799  # 1 t/m3 = 62.428 lb/ft3 = 0.0312 short tons/ft3
-OPT = units.factor("opt", "gpt")  # 34.2857 g/t per oz/ton
+from qaqc import config, pipeline, report
+from qaqc.context import prepare
+from qaqc.demo import make_demo_project
 
 
 @pytest.fixture
@@ -22,23 +20,11 @@ def imperial(run_checks):
 
     The coordinates and block sizes are read as feet (the numbers stay the same).
     """
-    m = make_model("regular", inject=False)
+    m, elements = to_imperial(make_model("regular", inject=False))
     frame = pd.read_csv(stdio.StringIO(m.csv), dtype=str, keep_default_na=False)
-    sg = pd.to_numeric(frame["SG"], errors="coerce")
-    frame["SG"] = (sg * T_M3_TO_ST_FT3).map(lambda v: "" if np.isnan(v) else f"{v:.6f}")
-    au = pd.to_numeric(frame["AU_GPT"], errors="coerce") / OPT
-    frame["AU_GPT"] = au.map(lambda v: "" if np.isnan(v) else f"{v:.8f}")
-    frame = frame.rename(columns={"AU_GPT": "AU_OPT"})
-    m2 = dataclasses.replace(m, csv=frame.to_csv(index=False, lineterminator="\n"))
-    settings = {
-        "units": "imperial",
-        "elements": {
-            "cu": {"unit": "pct", "ceiling": 34.6, "cutoff": 0.5},
-            "au": {"unit": "opt", "ceiling": 15.0, "cutoff": 0.5 / OPT},
-        },
-    }
+    settings = {"units": "imperial", "elements": elements}
     ctx = run_checks(
-        m2, modules=("geometry", "density", "grades", "classification"), settings=settings
+        m, modules=("geometry", "density", "grades", "classification"), settings=settings
     )
     return ctx, frame
 
@@ -88,3 +74,95 @@ def test_report_uses_imperial_labels(imperial):
     text = report.write_report(ctx).read_text(encoding="utf-8")
     for label in ("Short tons", "ft³", "short tons/ft³", "oz/ton"):
         assert label in text, label
+
+
+# --- worked by hand -----------------------------------------------------------------------------
+
+
+def _small(tmp_path, sg: str, gold: str, gold_col: str = "AU_OPT", **settings):
+    """Two 50 x 50 x 20 ft blocks (50,000 ft3 each) with the same density and grades."""
+    lines = [f"X,Y,Z,DX,DY,DZ,DOMAIN,DENSITY,NI_PCT,{gold_col},CLASS"]
+    lines += [f"{x},25,10,50,50,20,ORE,{sg},2.0,{gold},MEAS" for x in (25, 75)]
+    (tmp_path / "bm.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    data = {
+        "project_name": "t",
+        "units": "imperial",
+        "paths": {"block_model_csv": "bm.csv", "output_dir": "out"},
+        "elements": {"ni": {"unit": "pct"}, "au": {}},
+    } | settings
+    if data["units"] is None:
+        del data["units"]
+    ctx = prepare(config.from_dict(data, base_dir=tmp_path), use_cache=False)
+    return pipeline.run_checks(ctx)
+
+
+def _metal(ctx, el: str) -> float:
+    return ctx.bundle["grades"]["elements"][el]["by_domain"][0]["contained_metal"]
+
+
+def _messages(ctx, *severities: str) -> str:
+    return " | ".join(w.message for w in ctx.warnings if w.severity in severities)
+
+
+def test_tonnage_and_metal_by_hand(tmp_path):
+    ctx = _small(tmp_path, sg="0.085", gold="0.25")
+    # 2 x 50,000 ft3 x 0.085 short tons/ft3 = 8,500 short tons
+    assert ctx.bundle["geometry"]["total_tonnes"] == pytest.approx(8_500, rel=1e-6)
+    assert _metal(ctx, "au") == pytest.approx(8_500 * 0.25, rel=1e-6)  # 2,125 troy oz
+    assert _metal(ctx, "ni") == pytest.approx(170, rel=1e-6)  # 2% = 170 short tons of nickel
+    row = ctx.bundle["classification"]["inventory"][0]
+    assert row["tonnes"] == pytest.approx(8_500, rel=1e-6)
+    assert "ensity" not in _messages(ctx, "error", "warning")
+
+
+def test_gold_in_grams_per_tonne_in_an_imperial_model(tmp_path):
+    # 0.25 oz/ton = 0.25 x 31.1034768 g / 0.90718474 t = 8.5714 g/t: the ounces must not change
+    ctx = _small(tmp_path, sg="0.085", gold="8.571434", gold_col="AU_GPT")
+    assert _metal(ctx, "au") == pytest.approx(2_125, rel=1e-6)
+
+
+# --- units that do not match --------------------------------------------------------------------
+
+
+def test_metric_density_in_an_imperial_project_is_an_error(tmp_path):
+    ctx = _small(tmp_path, sg="2.7", gold="0.25")
+    assert "looks like t/m³, not short tons/ft³" in _messages(ctx, "error")
+
+
+def test_tonnage_factor_is_recognised(tmp_path):
+    ctx = _small(tmp_path, sg="11.8", gold="0.25")  # ft3 per short ton
+    assert "tonnage factor" in _messages(ctx, "error")
+
+
+def test_imperial_density_in_a_metric_project_is_an_error(tmp_path):
+    ctx = _small(tmp_path, sg="0.085", gold="0.25", units="metric")
+    assert "looks like short tons/ft³, not t/m³" in _messages(ctx, "error")
+
+
+def test_metric_limits_left_in_an_imperial_settings_file(tmp_path):
+    metric_leftovers = {
+        "density": {"range": [1.5, 5.5]},
+        "elements": {"ni": {"unit": "pct"}, "au": {"unit": "gpt"}},
+    }
+    ctx = _small(tmp_path, "0.085", "0.25", "AU", **metric_leftovers)
+    text = _messages(ctx, "warning")
+    assert "check that density: range" in text
+    assert "set unit: opt" in text
+
+
+def test_units_not_given(tmp_path):
+    ctx = _small(tmp_path, sg="2.7", gold="0.25", units=None)
+    assert ctx.cfg.units == "metric"
+    assert "units is not set" in _messages(ctx, "warning")
+
+
+def test_planted_problems_are_the_same_in_the_imperial_demo(tmp_path):
+    counts = {}
+    for system in ("metric", "imperial"):
+        ctx, files = pipeline.run_project(make_demo_project(tmp_path / system, units=system))
+        counts[system] = ctx.flags.counts()
+        assert ctx.cfg.units == system
+        text = files[report.REPORT_NAME].read_text(encoding="utf-8")
+        assert f"Units: {system} (" in text
+        assert ("Total short tons" in text) == (system == "imperial")
+    assert counts["metric"] == counts["imperial"]

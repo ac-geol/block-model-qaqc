@@ -1,0 +1,89 @@
+# =============================================================================================
+# Block model QA/QC: project settings for an IMPERIAL model
+# =============================================================================================
+# Copy this file for each project, give it a new name (for example my_project.yaml) and change
+# the values. Lines starting with # are notes and are ignored.
+#
+# These are the only settings most projects need. Everything else has a sensible default. The
+# full list, with explanations, is in advanced_settings_reference.yaml in this folder.
+#
+# Writing paths: use forward slashes, also on Windows, for example
+#   C:/Projects/MRE/block_model.csv
+# A path that does not start with a drive letter is read from the folder this file is in.
+
+project_name: "Example Imperial Project 2026 MRE"
+
+# Units: metric or imperial. This sets how tonnage and contained metal are worked out.
+#             lengths  density          tonnage      precious metals   metal content
+#   metric    metres   t/m3 (= SG)      tonnes       g/t               tonnes, troy oz
+#   imperial  feet     short tons/ft3   short tons   oz/ton            short tons, troy oz
+# (oz/ton = troy ounces per short ton. Base metals are in % in both.)
+# For a metric model, start from project_example.yaml instead.
+units: imperial
+
+paths:
+  block_model_csv: ../data/block_model.csv   # the block model export (CSV file)
+  output_dir: ../qaqc_outputs/                # the report and other results are written here
+
+# Domain codes that are waste or air. Air blocks are left out of
+# volumes, tonnes and statistics.
+domains:
+  waste_codes: ["0", "99", "999", "WASTE", "OVB", "UNMIN"]
+  air_codes: ["AIR"]
+
+# Which classification codes in the file mean what. A code that is not listed is counted
+# as Unclassified and reported, so you can add it here.
+# Exploration Target (ET) blocks are shown as their own class. They are not part of the
+# resource total and are not flagged as "unclassified but mineralised".
+classification:
+  measured: ["1", "MEAS", "MEASURED"]
+  indicated: ["2", "IND", "INDICATED"]
+  inferred: ["3", "INF", "INFERRED"]
+  exploration_target: ["4", "ET", "EXPLORATION TARGET"]
+  unclassified: ["0", "99", "UNCLASS", "UNCLASSIFIED", "NONE"]
+
+# One line per element. Elements found in the file but not listed here are still checked,
+# just without a ceiling or cutoff.
+#   column:  the grade column in the file. Leave it out and the tool finds it from the
+#            column names (it stops and asks if two columns could be the grade).
+#   unit:    pct, ppm, ppb, gpt (g/t) or opt (oz/ton). Leave it out and the tool reads it
+#            from the column name (for example CU_PCT, AU_GPT, AU_OPT).
+#   ceiling: the highest believable grade. Blocks above it are flagged.
+#   cutoff:  the grade that counts as mineralised. Waste blocks and Unclassified blocks
+#            at or above it are flagged (Exploration Target blocks are not).
+#   ceiling and cutoff are in the element's unit.
+elements:
+  cu: {unit: pct, ceiling: 34.6, cutoff: 0.5}
+  au: {unit: opt, ceiling: 15, cutoff: 0.015}
+  # Examples:
+  # ni: {column: NI_OK_FINAL, unit: pct, ceiling: 36, cutoff: 0.4}
+  # pt: {column: PT_OPT, unit: opt, ceiling: 15, cutoff: 0.015}
+
+# Allowed density range. Blocks outside it, or with no density, are flagged.
+# In short tons per cubic foot. To convert:
+#   from specific gravity or t/m3:         multiply by 0.0312   (2.7 becomes 0.0843)
+#   from a tonnage factor (ft3 per ton):   1 divided by it      (12 becomes 0.0833)
+# The density column in the file must be in short tons per cubic foot too.
+density:
+  range: [0.045, 0.175]
+
+# Your classification criteria, checked against the estimation details in the model (search
+# pass, number of samples and holes, slope of regression, kriging efficiency). Measured and
+# Indicated blocks that fail any limit are flagged.
+# REPLACE THESE EXAMPLE VALUES with the project's own criteria. To skip one, set it to null.
+support:
+  measured: {nholes_min: 3, nsamples_min: 8, slope_reg_min: 0.80, kriging_eff_min: 0.50, max_pass: 1}
+  indicated: {nholes_min: 2, nsamples_min: 4, slope_reg_min: 0.50, kriging_eff_min: 0.30, max_pass: 2}
+
+# Rebuild the resource statement above a cutoff, to compare with the published one.
+# Example: resource_cutoff: {element: cu, value: 0.3}   (value in the element's unit)
+# null = skip.
+reporting:
+  resource_cutoff: null
+
+# If the tool picks the wrong column, or cannot decide, name the column here.
+# It tells you the exact line to add when this is needed. Example:
+#   column_overrides:
+#     domain: "EST_DOMAIN"
+#     sg: "DENSITY_FINAL"
+column_overrides: {}

@@ -52,6 +52,16 @@ class MeasureUnits:
     tonnage: str  # short label, e.g. "t" or "short tons"
     tonnage_word: str  # column heading, e.g. "Tonnes" or "Short tons"
     density: str
+    density_decimals: int  # decimals that show a density properly (2.713, 0.0847)
+    precious: str  # default precious metal grade unit
+
+    @property
+    def description(self) -> str:
+        """One line saying what every number is measured in."""
+        return (
+            f"{self.system} (lengths in {self.length}, density in {self.density}, tonnage in "
+            f"{'tonnes' if self.system == 'metric' else self.tonnage})"
+        )
 
     @property
     def tonnes_per_tonnage_unit(self) -> float:
@@ -59,8 +69,10 @@ class MeasureUnits:
         return 1.0 if self.system == "metric" else TONNES_PER_SHORT_TON
 
 
-METRIC = MeasureUnits("metric", "m", "m³", "t", "Tonnes", "t/m³")
-IMPERIAL = MeasureUnits("imperial", "ft", "ft³", "short tons", "Short tons", "short tons/ft³")
+METRIC = MeasureUnits("metric", "m", "m³", "t", "Tonnes", "t/m³", 3, "gpt")
+IMPERIAL = MeasureUnits(
+    "imperial", "ft", "ft³", "short tons", "Short tons", "short tons/ft³", 4, "opt"
+)
 
 
 def measure_units(cfg: ProjectConfig) -> MeasureUnits:
@@ -73,7 +85,7 @@ def default_unit(kind: str, system: str) -> str:
     precious metals. ``kind`` is the element's canonical unit from ``aliases.yaml``."""
     if kind == "pct":
         return "pct"
-    return "opt" if system == "imperial" else "gpt"
+    return IMPERIAL.precious if system == "imperial" else METRIC.precious
 
 
 def metal_unit(kind: str, system: str = "metric") -> str:

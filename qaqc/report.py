@@ -581,6 +581,7 @@ def _geometry(ctx: AuditContext, page: _Page) -> list[Block]:
         return _blocks(out)
     d = ctx.bundle["density"]
     a = d.get("anomalies") or {}
+    dp = _mu(ctx).density_decimals
     out += [
         note(
             "Density is checked against the allowed range for each domain. "
@@ -625,45 +626,20 @@ def _geometry(ctx: AuditContext, page: _Page) -> list[Block]:
                     r["domain"],
                     fint(r["blocks"]),
                     fint(r["missing"]),
-                    fnum(r["min"], 3),
-                    fnum(r["p10"], 3),
-                    fnum(r["p50"], 3),
-                    fnum(r["mean_volume_weighted"], 3),
-                    fnum(r["p90"], 3),
-                    fnum(r["max"], 3),
-                    fnum(r["sd"], 3),
+                    fnum(r["min"], dp),
+                    fnum(r["p10"], dp),
+                    fnum(r["p50"], dp),
+                    fnum(r["mean_volume_weighted"], dp),
+                    fnum(r["p90"], dp),
+                    fnum(r["max"], dp),
+                    fnum(r["sd"], dp),
                     c("yes", "info") if r.get("is_constant") else "no",
                 ]
                 for r in d.get("by_domain") or []
             ],
         ),
         page.figure("density_box"),
-        page.figure("density_vs_grade"),
     ]
-    corr = [
-        [
-            r["element"].upper(),
-            r["domain"],
-            fint(r["pairs"]),
-            fnum(r["pearson"], 2),
-            fnum(r["spearman"], 2),
-        ]
-        for r in d.get("density_vs_grade") or []
-    ]
-    out += [
-        h4("Density against grade: correlation") if corr else None,
-        table(["Element", "Domain", "Blocks", "Pearson", "Spearman"], corr),
-    ]
-    skipped_pairs = d.get("density_vs_grade_skipped") or []
-    if skipped_pairs:
-        out.append(
-            details(
-                f"{len(skipped_pairs)} element and domain pair(s) not tested",
-                "\n".join(
-                    f"{s['element'].upper()} in {s['domain']}: {s['reason']}" for s in skipped_pairs
-                ),
-            )
-        )
     return _blocks(out)
 
 
@@ -1142,6 +1118,7 @@ def render(ctx: AuditContext) -> str:
     return env.get_template("report.html.j2").render(
         title=f"Block model QA/QC report: {ctx.cfg.project_name}",
         project=ctx.cfg.project_name,
+        units=_mu(ctx).description,
         run_time=dt.datetime.now().astimezone().strftime("%d %B %Y, %H:%M %Z"),
         version=qaqc.__version__,
         n_flagged=n_flag_total,

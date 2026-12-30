@@ -13,10 +13,14 @@
 
 project_name: "Example Project 2026 MRE"
 
-# metric:   coordinates and block sizes in metres, density in t/m3 (same number as the
-#           specific gravity), tonnage in tonnes, precious metals in g/t
-# imperial: coordinates and block sizes in feet, density in short tons per cubic foot,
-#           tonnage in short tons, precious metals in oz/ton (troy ounces per short ton)
+# Units: metric or imperial. This sets how tonnage and contained metal are worked out.
+#             lengths  density          tonnage      precious metals   metal content
+#   metric    metres   t/m3 (= SG)      tonnes       g/t               tonnes, troy oz
+#   imperial  feet     short tons/ft3   short tons   oz/ton            short tons, troy oz
+# (oz/ton = troy ounces per short ton. Base metals are in % in both.)
+# For an imperial model (for example Ontario), start from project_example_imperial.yaml: its
+# density range and gold limits are already imperial. If you change units here instead, also
+# change the density range and the unit, ceiling and cutoff of each precious metal below.
 units: metric
 
 paths:

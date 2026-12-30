@@ -69,6 +69,7 @@ code, .mono { font-family:Consolas,monospace; font-size:12px; }
 <header class="top">
   <h1>Block model QA/QC report</h1>
   <p>{{ project }} &middot; run {{ run_time }} &middot; qaqc version {{ version }} &middot; {{ "{:,}".format(n_flagged) }} block(s) flagged</p>
+  <p>Units: {{ units }}</p>
 </header>
 <nav class="tabs" role="tablist">
 {% for t in tabs %}

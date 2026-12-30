@@ -9,10 +9,11 @@ import pytest
 import yaml
 
 from qaqc import config
-from qaqc.config import ConfigError, normalize_code
+from qaqc.config import DEFAULT_DENSITY_RANGE, ConfigError, normalize_code
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "config" / "project_example.yaml"
+IMPERIAL_EXAMPLE = ROOT / "config" / "project_example_imperial.yaml"
 ADVANCED = ROOT / "config" / "advanced_settings_reference.yaml"
 
 
@@ -36,6 +37,19 @@ def test_example_yaml_loads():
     assert cfg.density_range == (1.5, 5.5)
     # relative paths are resolved against the YAML file's folder
     assert cfg.paths.block_model_csv == (ROOT / "data" / "block_model.csv").resolve()
+
+
+def test_imperial_example_is_imperial_throughout():
+    cfg = config.load(IMPERIAL_EXAMPLE)
+    assert cfg.units == "imperial"
+    assert cfg.density_range == DEFAULT_DENSITY_RANGE["imperial"]
+    assert cfg.elements["au"].unit == "opt"
+    # the two examples offer the same settings; everything not tied to units is the same
+    a, b = (yaml.safe_load(p.read_text(encoding="utf-8")) for p in (EXAMPLE, IMPERIAL_EXAMPLE))
+    assert list(a) == list(b)
+    same = set(a) - {"project_name", "units", "elements", "density"}
+    assert {k: a[k] for k in same} == {k: b[k] for k in same}
+    assert a["elements"]["cu"] == b["elements"]["cu"]
 
 
 def test_advanced_reference_loads_and_matches_defaults():
@@ -75,6 +89,7 @@ def test_imperial_defaults():
         ({"elements": {"cu": {"canonical_unit": "pct"}}}, "elements > cu > canonical_unit"),
         ({"elements": {"cu": {"diagnostic_cutoff": 0.5}}}, "renamed to cutoff"),
         ({"tolerances": {"coord_snap_m": 0.001}}, "coord_snap"),
+        ({"report": {"max_scatter_points": 100}}, "plots were dropped"),
         ({"model": {"subblock_grid_check": True}}, "sub-block checks were dropped"),
         ({"model": {"expected_estimation_support": None}}, "sub-block checks were dropped"),
         ({"tolerances": {"subblock_grade_std": 0.1}}, "sub-block checks were dropped"),

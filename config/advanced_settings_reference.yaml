@@ -8,7 +8,9 @@
 # This file is also a valid project file: every value here is the default.
 
 project_name: "All settings with their defaults"
-units: metric                  # metric | imperial (see project_example.yaml)
+# metric | imperial. Imperial = feet, short tons/ft3, short tons, oz/ton for precious metals.
+# There is a ready-made example for each: project_example.yaml, project_example_imperial.yaml.
+units: metric
 
 # Which software wrote the file: auto | datamine | isatis | leapfrog.
 # auto = recognised from the header lines and column names. Set it if the guess is wrong.
@@ -124,8 +126,6 @@ tolerances:
 report:
   # inline = the report works without internet (bigger file); cdn = loads charts online.
   plotly_js: inline
-  # Most points drawn in a scatter plot.
-  max_scatter_points: 15000
   # Filter text shown for each flag, to paste into Leapfrog (to be verified in Leapfrog).
   leapfrog_filter_template: "{flag} = 1"
 

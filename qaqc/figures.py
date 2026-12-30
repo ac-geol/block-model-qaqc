@@ -1,13 +1,11 @@
 """Figures for the report (spec 11).
 
 Every figure is drawn from the summaries the check modules put in ``ctx.bundle``. The only
-exceptions are the density-versus-grade scatter and the grade CDFs, which read block rows. The
-scatter is cut down to ``report.max_scatter_points`` points (stratified by domain, fixed random
-seed) and every CDF is reduced to about 200 points.
+exceptions are the grade CDFs, which read block rows and are reduced to about 200 points each.
 
 :func:`build_figures` returns plotly figures keyed by name:
 
-* ``density_box``, ``density_vs_grade``: density by domain; density against each grade;
+* ``density_box``: density by domain;
 * ``classification_bar``: tonnage by domain, split by class;
 * ``support_box``: estimation details by class;
 * ``cdf_<el>``: grade distribution by domain for one element.
@@ -109,31 +107,6 @@ def domain_colours(ctx: AuditContext) -> dict[str, str]:
     return {n: PALETTE[i % len(PALETTE)] for i, n in enumerate(names)}
 
 
-def downsample_indices(labels: np.ndarray, max_points: int, seed: int = 0) -> np.ndarray:
-    """Positions of at most ``max_points`` rows, spread over the groups in ``labels``.
-
-    Every group keeps a share of the points: a small base amount (so a small domain is still
-    visible) plus its proportional share of the rest. The same inputs always give the same rows.
-    """
-    n = len(labels)
-    if n <= max_points:
-        return np.arange(n)
-    rng = np.random.default_rng(seed)
-    uniq, inverse, counts = np.unique(
-        np.asarray(labels).astype(str), return_inverse=True, return_counts=True
-    )
-    base = np.minimum(counts, max_points // (4 * len(uniq)))
-    spare = max_points - int(base.sum())
-    extra_room = counts - base
-    share = np.floor(spare * extra_room / max(int(extra_room.sum()), 1)).astype(np.int64)
-    quota = np.minimum(base + share, counts)
-    keep = []
-    for g in range(len(uniq)):
-        rows = np.flatnonzero(inverse == g)
-        keep.append(rng.choice(rows, size=int(quota[g]), replace=False))
-    return np.sort(np.concatenate(keep))
-
-
 def _cdf_points(
     values: np.ndarray, w: np.ndarray | None, n: int = CDF_POINTS
 ) -> tuple[np.ndarray, np.ndarray] | None:
@@ -190,84 +163,6 @@ def density_box(ctx: AuditContext) -> go.Figure | None:
     return _base_layout(
         fig, "Density by domain (box: 10th to 90th percentile; whiskers: min to max)"
     )
-
-
-def density_vs_grade(ctx: AuditContext) -> go.Figure | None:
-    """Density against each element's grade, one panel per element, downsampled by domain."""
-    bm = ctx.bm
-    if "sg" not in bm.columns or not ctx.schema.elements:
-        return None
-    elements = [e for e in ctx.schema.elements if e in bm.columns]
-    if not elements:
-        return None
-    max_points = ctx.cfg.report.max_scatter_points
-    per_panel = max(1, max_points // len(elements))
-    sg = bm["sg"].to_numpy(dtype=np.float64)
-    dom = domain_labels(bm)
-    analysed = ctx.analysis_mask
-    colours = domain_colours(ctx)
-    ncols = min(3, len(elements))
-    nrows = math.ceil(len(elements) / ncols)
-    fig = make_subplots(
-        rows=nrows,
-        cols=ncols,
-        subplot_titles=[f"{e.upper()} ({unit_label(ctx, e)})" for e in elements],
-        horizontal_spacing=0.08,
-        vertical_spacing=0.16 if nrows > 1 else 0.1,
-    )
-    seen: set[str] = set()
-    drawn = 0
-    not_shown = 0  # zero or negative grades cannot sit on a log axis
-    for n, el in enumerate(elements):
-        grade = bm[el].to_numpy(dtype=np.float64)
-        valid = analysed & np.isfinite(sg) & np.isfinite(grade)
-        with np.errstate(invalid="ignore"):
-            positive = grade > 0
-        not_shown += int((valid & ~positive).sum())
-        cand = np.flatnonzero(valid & positive)
-        if not cand.size:
-            continue
-        keep = cand[downsample_indices(dom[cand], per_panel, seed=n)]
-        r, c = divmod(n, ncols)
-        for code in sorted(set(dom[keep])):
-            m = keep[dom[keep] == code]
-            fig.add_trace(
-                go.Scatter(
-                    x=grade[m],
-                    y=sg[m],
-                    mode="markers",
-                    name=str(code),
-                    legendgroup=str(code),
-                    showlegend=str(code) not in seen,
-                    marker={"size": 4, "opacity": 0.6, "color": colours.get(str(code))},
-                    hovertemplate=(
-                        f"{code}<br>{el.upper()}: %{{x:.4g}}<br>Density: %{{y:.4g}}<extra></extra>"
-                    ),
-                ),
-                row=r + 1,
-                col=c + 1,
-            )
-            seen.add(str(code))
-            drawn += int(m.size)
-        fig.update_xaxes(
-            title_text=f"{el.upper()} grade, log scale", type="log", row=r + 1, col=c + 1
-        )
-        fig.update_yaxes(
-            title_text=f"Density ({measure_units(ctx.cfg).density})" if c == 0 else None,
-            row=r + 1,
-            col=c + 1,
-        )
-    if not drawn:
-        return None
-    title = "Density against grade (grade on a log scale)"
-    notes = []
-    if drawn >= per_panel:
-        notes.append(f"at most {per_panel:,} blocks per panel are drawn")
-    if not_shown:
-        notes.append(f"{not_shown:,} zero or negative grade(s) not shown")
-    if notes:
-        title += "<br><sub>" + "; ".join(notes) + "</sub>"
-    return _base_layout(fig, title, height=380 * nrows + 60)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -423,7 +318,6 @@ def build_figures(ctx: AuditContext) -> dict[str, go.Figure]:
     """
     builders: list[tuple[str, Callable[[AuditContext], Any]]] = [
         ("density_box", density_box),
-        ("density_vs_grade", density_vs_grade),
         ("classification_bar", classification_bar),
         ("support_box", support_box),
         ("grade CDFs", grade_cdfs),

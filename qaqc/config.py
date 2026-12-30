@@ -314,7 +314,6 @@ class ColumnSummaryConfig(_Strict):
 
 class ReportConfig(_Strict):
     plotly_js: Literal["inline", "cdn"] = "inline"
-    max_scatter_points: int = Field(default=15000, gt=0)
     leapfrog_filter_template: str = "{flag} = 1"
 
     @field_validator("leapfrog_filter_template")
@@ -424,6 +423,9 @@ OLD_SETTINGS: dict[tuple[str, ...], str] = {
     ("model", "expected_estimation_support"): _REMOVED_GRID,
     ("model", "subblock_grid_check"): _REMOVED_GRID,
     ("tolerances", "subblock_grade_std"): _REMOVED_GRID,
+    ("report", "max_scatter_points"): (
+        "removed (the density-against-grade plots were dropped); delete it"
+    ),
     ("tolerances", "coord_snap_m"): "renamed to tolerances: coord_snap",
     ("classification", "rank_map"): (
         "replaced by lists of codes: classification: measured, indicated, inferred, unclassified"

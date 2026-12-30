@@ -8,15 +8,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy import stats as sps
 
+from qaqc.config import DEFAULT_DENSITY_RANGE
 from qaqc.stats import weighted_summary
+from qaqc.units import IMPERIAL, METRIC, measure_units
 
 if TYPE_CHECKING:
     from qaqc.context import AuditContext
 
 MODULE = "density"
-MIN_PAIRS = 30
 NO_DOMAIN = "(no domain)"
 
 FLAG_TEXT = {
@@ -28,6 +28,47 @@ def _domain_labels(ctx: AuditContext) -> np.ndarray:
     if "domain" not in ctx.bm.columns:
         return np.full(len(ctx.bm), NO_DOMAIN, dtype=object)
     return ctx.bm["domain"].astype(object).fillna(NO_DOMAIN).to_numpy()
+
+
+def _check_units(ctx: AuditContext, sg: np.ndarray, outside: np.ndarray) -> None:
+    """Warn when the density values or limits look like they are in another unit.
+
+    Tonnage is volume x density, so density in the wrong unit makes every tonnage wrong (about
+    32 times too high for t/m3 values in an imperial project).
+    """
+    if not sg.size:
+        return
+    here = measure_units(ctx.cfg)
+    other = METRIC if here is IMPERIAL else IMPERIAL
+    median = float(np.median(sg))
+
+    def fits(system: str) -> bool:
+        lo, hi = DEFAULT_DENSITY_RANGE[system]
+        return lo <= median <= hi
+
+    looks_like = None
+    if not fits(here.system):
+        if fits(other.system):
+            looks_like = other.density
+        elif here is IMPERIAL and 1 / 0.175 <= median <= 1 / 0.045:
+            looks_like = "ft³ per short ton (a tonnage factor)"
+    if looks_like:
+        ctx.warn(
+            "error",
+            MODULE,
+            f"Density looks like {looks_like}, not {here.density}: the middle value is "
+            f"{median:.4g}. The settings file says units: {here.system}, so tonnage and "
+            "contained metal are probably wrong. Check units: in the settings file, or convert "
+            f"the density column to {here.density}.",
+        )
+    elif fits(here.system) and outside.mean() > 0.5:
+        ctx.warn(
+            "warning",
+            MODULE,
+            f"Most blocks are outside the allowed density range. The densities look right for "
+            f"{here.density}, so check that density: range in the settings file is written in "
+            f"{here.density}.",
+        )
 
 
 def run(ctx: AuditContext) -> None:
@@ -69,6 +110,9 @@ def run(ctx: AuditContext) -> None:
             "domain_ranges": {k: list(v) for k, v in cfg.density.domain_ranges.items()},
         }
 
+        known = checked & np.isfinite(sg)
+        _check_units(ctx, sg[known], (low | high)[known])
+
         # --- table by domain (volume-weighted) ---------------------------------------------
         vol = bm["_VOL"].to_numpy(dtype=np.float64) if "_VOL" in bm.columns else None
         table = []
@@ -92,33 +136,5 @@ def run(ctx: AuditContext) -> None:
             )
         result["by_domain"] = table
 
-        # --- density vs grade --------------------------------------------------------------
-        corr, skipped = [], []
-        for el in ctx.schema.elements:
-            grade = bm[el].to_numpy(dtype=np.float64)
-            for code in sorted(set(dom[analysed])):
-                m = analysed & (dom == code) & np.isfinite(sg) & np.isfinite(grade)
-                n = int(m.sum())
-                reason = None
-                if n < MIN_PAIRS:
-                    reason = f"fewer than {MIN_PAIRS} blocks with both values ({n})"
-                elif np.ptp(sg[m]) == 0:
-                    reason = "density is constant"
-                elif np.ptp(grade[m]) == 0:
-                    reason = "grade is constant"
-                if reason:
-                    skipped.append({"element": el, "domain": code, "reason": reason})
-                    continue
-                corr.append(
-                    {
-                        "element": el,
-                        "domain": code,
-                        "pairs": n,
-                        "pearson": float(np.corrcoef(sg[m], grade[m])[0, 1]),
-                        "spearman": float(sps.spearmanr(sg[m], grade[m]).statistic),
-                    }
-                )
-        result["density_vs_grade"] = corr
-        result["density_vs_grade_skipped"] = skipped
         result["flags"] = {"FLAG_SG_ANOMALY": ctx.flags.counts()["FLAG_SG_ANOMALY"]}
         ctx.bundle[MODULE] = result

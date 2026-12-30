@@ -33,7 +33,7 @@ Layout of the model (parent cells I, J, K; K = 0 at the bottom)
 from __future__ import annotations
 
 import io
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +46,10 @@ from qaqc.grid import local_to_world
 
 KINDS = ("regular", "sub_blocked", "percentage")
 STYLES = ("generic", "datamine", "isatis", "leapfrog")
+
+# From the definitions of the pound, foot and troy ounce (not taken from the package under test).
+ST_FT3_PER_T_M3 = 0.3048**3 / 0.90718474  # 0.0312
+GPT_PER_OPT = 31.1034768 / 0.90718474  # 34.29
 
 MINERAL = ("OX", "SUL")
 WASTE = ("0", "OVB")
@@ -350,6 +354,7 @@ class SyntheticModel:
             model["grid_origin"] = list(self.grid["origin"])
         cfg: dict[str, Any] = {
             "project_name": f"Synthetic {self.kind} ({self.style})",
+            "units": "metric",
             "source_software": "auto",
             "paths": {
                 "block_model_csv": "block_model.csv",
@@ -770,6 +775,37 @@ def make_model(
         grid=grid,
         header_lines=header_lines,
     )
+
+
+def to_imperial(m: SyntheticModel) -> tuple[SyntheticModel, dict[str, Any]]:
+    """The same model written in imperial units, and the matching ``elements`` settings.
+
+    Density becomes short tons/ft3 and gold oz/ton; placeholders and junk text stay as they are.
+    Coordinates and block sizes keep their numbers and are read as feet. ``truth`` stays metric.
+    """
+    frame = pd.read_csv(
+        io.StringIO(m.csv), skiprows=len(m.header_lines), dtype=str, keep_default_na=False
+    )
+
+    def scale(text: str, factor: float) -> str:
+        try:
+            value = float(text)
+        except ValueError:
+            return text
+        return text if value == -99 or abs(value) >= 1e20 else f"{value * factor:.8g}"
+
+    sg, au = m.columns["sg"], m.columns["au"]
+    frame[sg] = [scale(t, ST_FT3_PER_T_M3) for t in frame[sg]]
+    frame[au] = [scale(t, 1 / GPT_PER_OPT) for t in frame[au]]
+    new_au = au.replace("GPT", "OPT")
+    body = frame.rename(columns={au: new_au}).to_csv(index=False, lineterminator="\n")
+    csv = "".join(line + "\n" for line in m.header_lines) + body
+    elements = {k: dict(v) for k, v in ELEMENT_CONFIG.items()}
+    gold = elements["au"]
+    gold.update(
+        unit="opt", ceiling=gold["ceiling"] / GPT_PER_OPT, cutoff=gold["cutoff"] / GPT_PER_OPT
+    )
+    return replace(m, csv=csv, columns=m.columns | {"au": new_au}), elements
 
 
 def _make_metadata(
