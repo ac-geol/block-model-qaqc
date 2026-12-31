@@ -36,7 +36,7 @@ def test_example_yaml_loads():
     assert cfg.support.thresholds_by_rank[3].nsamples_min == 8
     assert cfg.density_range == (1.5, 5.5)
     # relative paths are resolved against the YAML file's folder
-    assert cfg.paths.block_model_csv == (ROOT / "data" / "block_model.csv").resolve()
+    assert cfg.paths.block_model == (ROOT / "data" / "block_model.csv").resolve()
 
 
 def test_imperial_example_is_imperial_throughout():

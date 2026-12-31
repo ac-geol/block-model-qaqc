@@ -9,7 +9,8 @@ Using a Mac or Linux? See [Mac and Linux](#mac-and-linux) at the end.
 **What you need**
 
 - A Windows PC with an internet connection (only needed during setup).
-- Your block model exported as a CSV file (from Datamine, Isatis or Leapfrog).
+- Your block model: a Datamine `.dm` file as it is, or a CSV export from Datamine, Isatis or
+  Leapfrog.
 - About 15 minutes for the first setup.
 
 ---
@@ -102,8 +103,8 @@ your project's limits are.
    - `project_name`: any name you like, in quotes.
    - `units`: `metric` or `imperial`. Already set if you copied the matching example. If you
      change it later, also change the density range and the precious metal limits.
-   - `block_model_csv`: the full path to your block model CSV, written with **forward
-     slashes**, for example `C:/Projects/MyMine/model_v3.csv`.
+   - `block_model`: the full path to your block model (`.dm` or `.csv`), written with
+     **forward slashes**, for example `C:/Projects/MyMine/model_v3.dm`.
    - `output_dir`: the folder where the report should go, for example
      `C:/Projects/MyMine/qaqc_results/`.
    - `elements`: one line per element, with its unit, ceiling and cutoff.

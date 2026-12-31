@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 
+import pandas as pd
 import pytest
+import yaml
 from synthetic import make_model
 
 from qaqc import config, pipeline
@@ -68,3 +70,27 @@ def test_cli_run_bad_config(tmp_path, capsys):
     bad.write_text("project_name: x\npaths: {block_model_csv: x.csv}\nmodle: {}\n")
     assert main(["run", str(bad)]) == 2
     assert "not recognised" in capsys.readouterr().err
+
+
+def test_no_domain_column_runs_as_one_domain(tmp_path):
+    """Every check and the report work; the whole model is one domain and a warning says so."""
+    path = make_demo_project(tmp_path / "demo", kind="sub_blocked", style="datamine")
+    csv = path.parent / "block_model.csv"
+    pd.read_csv(csv, keep_default_na=False).drop(columns="KZONE").to_csv(csv, index=False)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["elements"]["cu"]["domains"] = ["OX"]  # settings for single domains are ignored
+    data["density"] = {"domain_ranges": {"OX": [1, 2]}}
+    data["target_wireframe_volumes"] = {"OX": 1000}
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    ctx, files = pipeline.run_project(path)
+    found = [w for w in ctx.warnings if "No domain column was found" in w.message]
+    assert [w.severity for w in found] == ["warning"]
+    assert "'LITH'" in found[0].message
+    for table in (
+        ctx.bundle["density"]["by_domain"],
+        ctx.bundle["grades"]["elements"]["cu"]["by_domain"],
+    ):
+        assert [r["domain"] for r in table] == ["(all blocks)"]
+    assert ctx.bundle["grades"]["elements"]["cu"]["by_domain"][0]["status"] == "estimated"
+    assert "wireframe_volumes" not in ctx.bundle["geometry"]
+    assert "(all blocks)" in files["BM_QAQC_Report.html"].read_text(encoding="utf-8")

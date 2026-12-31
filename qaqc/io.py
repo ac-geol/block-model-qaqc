@@ -1,4 +1,4 @@
-"""Reading the block model CSV (spec 6).
+"""Reading the block model, from a CSV file or a Datamine ``.dm`` file (spec 6).
 
 Steps:
 
@@ -6,6 +6,8 @@ Steps:
    cannot read the file). Header lines found by the pre-scan are skipped. Only the columns the
    column matching found are kept in the table. The others are only tallied for the column
    summary (``qaqc/tally.py``), so they cost no memory. Empty cells are missing values.
+   A ``.dm`` file is read by ``qaqc/datamine.py`` instead, and its values then go through the
+   same steps as those of a CSV.
 2. Clean every number column:
    - text placeholders (``sentinels.strings``, compared without regard to upper/lower case,
      for example ``Outside``, ``-``, ``NA``) become missing and are counted;
@@ -22,7 +24,7 @@ Steps:
    details are stored as float32 to save memory.
 5. The cleaned table is saved to ``cache_dir`` as a parquet file, matched to the input by the
    SHA-256 fingerprint of its contents, the columns read and the placeholder settings. A re-run
-   on the same file reuses it and skips the slow CSV read.
+   on the same file reuses it and skips the slow read.
 
 Columns are renamed to standard names inside the table: structural columns keep their key
 (``x``, ``domain``, ``sg`` ...), each element's main estimate is the element symbol (``cu``),
@@ -46,6 +48,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.csv as pv
 
+from qaqc import datamine
 from qaqc.config import ProjectConfig, normalize_code
 from qaqc.schema import ResolvedSchema
 from qaqc.tally import ColumnTally
@@ -114,8 +117,8 @@ def file_sha256(path: str | Path, chunk: int = 8 << 20) -> str:
                 h.update(block)
     except PermissionError:
         raise ReadError(
-            f"Cannot open {path}. If the file is open in Excel or another program, close it "
-            "and try again."
+            f"Cannot open {path}. If the file is open in Excel, Datamine or another program, "
+            "close it and try again."
         ) from None
     return h.hexdigest()
 
@@ -273,6 +276,11 @@ def _batches_pyarrow(path: Path, schema: ResolvedSchema, names: list[str], useco
         yield {c: _as_text(batch.column(c)) for c in names}
 
 
+def _batches_datamine(path: Path, names: list[str]):
+    for arrays in datamine.read_batches(datamine.read_info(path)):
+        yield {c: _as_text(a) for c, a in zip(names, arrays, strict=True)}
+
+
 def _batches_pandas(path: Path, schema: ResolvedSchema, names: list[str]):
     header = schema.header
     frame = pd.read_csv(
@@ -334,9 +342,15 @@ def _read_and_clean(
                     numbers(name, batch[name], _Counts(), tallies[name])
         return n
 
-    reader = "pyarrow"
+    is_dm = datamine.is_datamine(path)
+    reader = "datamine" if is_dm else "pyarrow"
     try:
-        n_rows = consume(_batches_pyarrow(path, schema, names, usecols))
+        if is_dm:
+            n_rows = consume(_batches_datamine(path, names))
+        else:
+            n_rows = consume(_batches_pyarrow(path, schema, names, usecols))
+    except datamine.DatamineError as err:
+        raise ReadError(str(err)) from None
     except (pa.ArrowInvalid, pa.ArrowTypeError, UnicodeDecodeError) as err:
         logger.warning("Fast reader could not read %s (%s); using the pandas reader", path, err)
         reader = "pandas"
@@ -404,13 +418,13 @@ def _coords_from_header(bm: pd.DataFrame, schema: ResolvedSchema) -> None:
 def read_block_model(
     cfg: ProjectConfig, schema: ResolvedSchema, use_cache: bool = True
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Read and clean the block model CSV named in the config.
+    """Read and clean the block model file named in the config.
 
     Returns:
         The cleaned table (standard column names, all rows of the file) and a report with the
         file fingerprint, row count, placeholder and "not a number" counts per column.
     """
-    path = Path(cfg.paths.block_model_csv)
+    path = Path(cfg.paths.block_model)
     if not path.is_file():
         raise ReadError(f"Block model file not found: {path}")
     t0 = time.perf_counter()
@@ -428,7 +442,7 @@ def read_block_model(
             logger.info("Loaded cleaned block model from cache %s", pq_path)
             return bm, report
         except (OSError, ValueError, pa.ArrowException) as err:
-            logger.warning("Could not use the cached copy %s (%s); reading the CSV", pq_path, err)
+            logger.warning("Could not use the cached copy %s (%s); reading the file", pq_path, err)
 
     bm, report = _read_and_clean(path, schema, cfg, columns)
     if schema.coords_from_header:

@@ -27,7 +27,7 @@ from typing import Any
 import pandas as pd
 import yaml
 
-from qaqc import units
+from qaqc import datamine, units
 from qaqc.config import ProjectConfig
 from qaqc.grid import local_offset_to_world
 
@@ -439,8 +439,29 @@ def prescan_lines(lines: list[str]) -> HeaderInfo:
     return info
 
 
+def _prescan_datamine(path: Path) -> HeaderInfo:
+    """The same information from the first page of a Datamine ``.dm`` file."""
+    try:
+        info = datamine.read_info(path)
+        angle = datamine.rotation_angle(info)
+    except datamine.DatamineError as err:
+        raise SchemaError(str(err)) from None
+    precision = "extended" if info.extended else "single"
+    return HeaderInfo(
+        raw_text=info.description,
+        skiprows=0,
+        delimiter="",
+        columns=[c.name for c in info.columns],
+        parsed={"rotation": {"azimuth_deg": angle}} if angle else {},
+        detected_software="datamine",
+        detection_reason=f"Datamine .dm file, {precision} precision, {info.rows:,} blocks",
+    )
+
+
 def prescan(source: str | Path) -> HeaderInfo:
-    """Pre-scan a CSV file (path) or CSV text (a string containing a newline)."""
+    """Pre-scan a CSV or Datamine file (path) or CSV text (a string containing a newline)."""
+    if not (isinstance(source, str) and "\n" in source) and datamine.is_datamine(source):
+        return _prescan_datamine(Path(source))
     if isinstance(source, str) and "\n" in source:
         lines = source.splitlines()[:PRESCAN_LINES]
     else:
@@ -503,6 +524,24 @@ class ResolvedSchema:
             cols.extend(el.metadata.values())
         cols.extend(self.global_metadata.values())
         return list(dict.fromkeys(cols))
+
+    def no_domain_message(self) -> str | None:
+        """What to tell people when the file has no recognised domain column."""
+        if "domain" in self.structural:
+            return None
+        text = (
+            "No domain column was found, so all blocks are checked together as one domain. Waste "
+            "and air blocks cannot be told apart, and settings for single domains are not used."
+        )
+        if self.unmatched_columns:
+            shown = ", ".join(f"'{c}'" for c in self.unmatched_columns[:10])
+            more = len(self.unmatched_columns) - 10
+            text += (
+                " If one of the unused columns is the domain, name it in the settings file under "
+                f"column_overrides > domain. Unused columns: {shown}"
+                + (f" and {more} more." if more > 0 else ".")
+            )
+        return text
 
     def describe(self) -> pd.DataFrame:
         """Plain-language table of what was found, for people to review."""
@@ -682,7 +721,7 @@ def resolve(
     could fill the same role, a :class:`SchemaError` explains how to choose with an override.
 
     Raises:
-        MissingColumnError: A required column (x, y, z, domain) was not found.
+        MissingColumnError: A required column (x, y, z) was not found.
         SchemaError: An override names a missing column, or a role has several candidates.
     """
     if aliases is None:
@@ -1003,7 +1042,7 @@ def _assemble_element(
 def resolve_file(
     path: str | Path, cfg: ProjectConfig, aliases: Aliases | None = None
 ) -> ResolvedSchema:
-    """Pre-scan a CSV file and resolve its columns."""
+    """Pre-scan a CSV or Datamine file and resolve its columns."""
     return resolve(prescan(path), cfg, aliases)
 
 

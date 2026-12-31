@@ -120,7 +120,7 @@ def prepare(
     """
     timings: dict[str, float] = {}
     t0 = time.perf_counter()
-    resolved = schema.resolve_file(cfg.paths.block_model_csv, cfg, aliases)
+    resolved = schema.resolve_file(cfg.paths.block_model, cfg, aliases)
     timings["column_matching"] = round(time.perf_counter() - t0, 3)
 
     t0 = time.perf_counter()
@@ -151,7 +151,7 @@ def prepare(
     ctx.bundle["schema"] = resolved.to_bundle()
     ctx.bundle["inputs"] = {
         "block_model": {
-            "path": report.get("path", str(cfg.paths.block_model_csv)),
+            "path": report.get("path", str(cfg.paths.block_model)),
             "sha256": report.get("sha256"),
             "rows": report["rows_read"],
             "columns": list(report.get("columns", {}).values()),
@@ -172,6 +172,8 @@ def prepare(
             "units is not set in the settings file, so metric is assumed. Add units: metric or "
             "units: imperial.",
         )
+    if no_domain := resolved.no_domain_message():
+        ctx.warn("warning", "columns", no_domain)
     for note in resolved.notes:
         ctx.warn("info", "columns", note)
     for col, n in report.get("sentinel_replacements", {}).items():

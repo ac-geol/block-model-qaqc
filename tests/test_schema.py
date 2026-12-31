@@ -237,15 +237,16 @@ def test_override_matches_normalized_name():
 
 def test_missing_required_lists_all_columns():
     with pytest.raises(MissingColumnError) as err:
-        _resolve("X,Y,Z,LITH,CU")
+        _resolve("X,Y,DOMAIN,CU")
     msg = str(err.value)
-    assert "estimation domain" in msg
-    assert "X, Y, Z, LITH, CU" in msg
+    assert "block centre z" in msg
+    assert "X, Y, DOMAIN, CU" in msg
 
 
 def test_lith_and_rock_are_not_domain():
-    with pytest.raises(MissingColumnError):
-        _resolve("X,Y,Z,ROCK,LITH,CU")
+    s = _resolve("X,Y,Z,ROCK,LITH,CU")
+    assert "domain" not in s.structural
+    assert "'ROCK', 'LITH'" in s.no_domain_message()
 
 
 def test_override_to_missing_column():

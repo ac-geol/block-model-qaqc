@@ -141,11 +141,11 @@ def run(ctx: AuditContext) -> None:
 
         # --- wireframe volumes -------------------------------------------------------------
         targets = cfg.target_wireframe_volumes
-        if targets:
-            dom = bm["domain"].astype(object).to_numpy() if "domain" in bm.columns else None
+        if targets and "domain" in bm.columns:
+            dom = bm["domain"].astype(object).to_numpy()
             table = []
             for code, target in targets.items():
-                m = analysed & (dom == code) if dom is not None else analysed & False
+                m = analysed & (dom == code)
                 model_vol = float(np.nansum(vol[m]))
                 diff = model_vol - target
                 table.append(

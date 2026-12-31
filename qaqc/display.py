@@ -96,7 +96,7 @@ def load_config(path: str | Path) -> config.ProjectConfig:
 def match_columns(cfg: config.ProjectConfig) -> schema.ResolvedSchema:
     """Match the block model columns to standard names (does not read the data)."""
     try:
-        return schema.resolve_file(cfg.paths.block_model_csv, cfg)
+        return schema.resolve_file(cfg.paths.block_model, cfg)
     except USER_ERRORS as err:
         raise StopRun("column matching", _message(err)) from None
 
@@ -133,7 +133,7 @@ def config_summary(cfg: config.ProjectConfig) -> pd.DataFrame:
             ("Project", cfg.project_name),
             ("Units", measure_units(cfg).description),
             ("Software", cfg.source_software),
-            ("Block model CSV", _path_status(p.block_model_csv)),
+            ("Block model file", _path_status(p.block_model)),
             ("Output folder", str(p.output_dir)),
             ("Model type", m.model_type),
             ("Parent cell size", m.parent_cell_size or "from file"),
@@ -158,6 +158,8 @@ def unused_columns(s: schema.ResolvedSchema) -> pd.DataFrame:
 def schema_notes(s: schema.ResolvedSchema) -> pd.DataFrame:
     """Plain-language notes from column matching and the file header."""
     notes = list(s.notes) + list(s.header.parsed.get("notes", []))
+    if no_domain := s.no_domain_message():
+        notes.insert(0, no_domain)
     return pd.DataFrame({"Note": notes})
 
 

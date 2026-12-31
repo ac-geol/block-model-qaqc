@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -68,7 +69,8 @@ class _Strict(BaseModel):
 
 
 class PathsConfig(_Strict):
-    block_model_csv: Path
+    # CSV or Datamine .dm file. ``block_model_csv`` is the older name and still works.
+    block_model: Path = Field(validation_alias=AliasChoices("block_model", "block_model_csv"))
     output_dir: Path = Path("qaqc_outputs")
     cache_dir: Path = Path(".qaqc_cache")
     extra_aliases: Path | None = None  # optional YAML that extends the built-in alias tables
@@ -391,7 +393,7 @@ class ProjectConfig(_Strict):
 
         new_paths = self.paths.model_copy(
             update={
-                "block_model_csv": fix(self.paths.block_model_csv),
+                "block_model": fix(self.paths.block_model),
                 "output_dir": fix(self.paths.output_dir),
                 "cache_dir": fix(self.paths.cache_dir),
                 "extra_aliases": fix(self.paths.extra_aliases),

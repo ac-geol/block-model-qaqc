@@ -15,13 +15,17 @@ from qaqc.config import ProjectConfig
 if TYPE_CHECKING:
     from qaqc.context import AuditContext
 
-NO_DOMAIN = "(no domain)"
+NO_DOMAIN = "(no domain)"  # a block with an empty domain
+ALL_BLOCKS = "(all blocks)"  # every block, when the file has no domain column
 
 
 def domain_labels(bm: pd.DataFrame) -> np.ndarray:
-    """Domain code per row as text; ``NO_DOMAIN`` when missing or there is no domain column."""
+    """Domain code per row as text; ``NO_DOMAIN`` when empty.
+
+    With no domain column, every row is ``ALL_BLOCKS``.
+    """
     if "domain" not in bm.columns:
-        return np.full(len(bm), NO_DOMAIN, dtype=object)
+        return np.full(len(bm), ALL_BLOCKS, dtype=object)
     return bm["domain"].astype(object).fillna(NO_DOMAIN).to_numpy()
 
 
@@ -74,11 +78,12 @@ def applicable_domains(ctx: AuditContext, element: str) -> list[str]:
 
     With ``domains: auto`` (or an element not listed in the config), a domain counts if at
     least ``tolerances.min_estimated_fraction`` of its analysed blocks have a value. A listed
-    domain list is used as given. Air and waste are never applicable.
+    domain list is used as given, unless the file has no domain column. Air and waste are
+    never applicable.
     """
     cfg, bm = ctx.cfg, ctx.bm
     el_cfg = cfg.elements.get(element)
-    if el_cfg is not None and el_cfg.domains != "auto":
+    if el_cfg is not None and el_cfg.domains != "auto" and "domain" in bm.columns:
         return list(el_cfg.domains)
     dom = domain_labels(bm)
     rows = ctx.analysis_mask & ~waste_mask(bm, cfg)

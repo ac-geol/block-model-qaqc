@@ -1,6 +1,6 @@
 """Command line interface.
 
-python -m qaqc schema <file.csv> [--config project.yaml] [--software datamine|isatis|leapfrog]
+python -m qaqc schema <model.csv|model.dm> [--config project.yaml] [--software NAME]
     Show which column was matched to what, for review.
 
 python -m qaqc run <settings.yaml> [--no-cache] [--open]
@@ -27,7 +27,7 @@ def _schema_command(args: argparse.Namespace) -> int:
         cfg = config.load(args.config)
     else:
         cfg = config.from_dict(
-            {"project_name": "column check", "paths": {"block_model_csv": str(args.csv)}}
+            {"project_name": "column check", "paths": {"block_model": str(args.csv)}}
         )
     if args.software:
         cfg = cfg.model_copy(update={"source_software": args.software})
@@ -52,6 +52,8 @@ def _schema_command(args: argparse.Namespace) -> int:
         for col in s.unmatched_columns:
             print(f"  - {col}: {s.unmatched_reasons.get(col, '')}")
     notes = list(s.notes) + list(h.parsed.get("notes", []))
+    if no_domain := s.no_domain_message():
+        notes.insert(0, no_domain)
     if notes:
         print("\nNotes:")
         for note in notes:
@@ -135,7 +137,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="show detailed log messages")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_schema = sub.add_parser("schema", help="show how the columns of a CSV file are matched")
+    p_schema = sub.add_parser(
+        "schema", help="show how the columns of a CSV or .dm file are matched"
+    )
     p_schema.add_argument("csv", type=Path)
     p_schema.add_argument("--config", type=Path, help="project YAML (for overrides and elements)")
     p_schema.add_argument("--software", choices=list(schema.SOFTWARE))
@@ -143,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="run all checks and write the outputs")
     p_run.add_argument("config", type=Path)
     p_run.add_argument(
-        "--no-cache", action="store_true", help="read the CSV again even if a cached copy exists"
+        "--no-cache", action="store_true", help="read the model again even if a cached copy exists"
     )
     p_run.add_argument("--open", action="store_true", help="open the report when finished")
 

@@ -1,8 +1,8 @@
 # Block model QA/QC
 
-A high-level check of mineral resource block models exported from Datamine, Isatis and
-Leapfrog. It summarises every column in the file, then looks at density, grades, classification
-and the estimation details. The results are an offline HTML report, a file of flagged blocks to
+A high-level check of mineral resource block models from Datamine, Isatis and Leapfrog. It reads
+Datamine `.dm` files directly, and CSV exports from all three. It summarises every column in the
+file, then looks at density, grades, classification and the estimation details. The results are an offline HTML report, a file of flagged blocks to
 view in Leapfrog, and an audit file. Metric and imperial models are supported.
 
 **New to this? Start with [GETTING_STARTED.md](GETTING_STARTED.md).** It is a step-by-step
@@ -38,6 +38,7 @@ where it takes the parent block above 100%.
 | M3 | Composites, bias, grade-tonnage curves, swaths | removed (Nov 2026) |
 | M4 | Flag export, figures, HTML report, audit file | done |
 | – | Column summary; simpler grid and geometry section (Dec 2026) | done |
+| – | Datamine `.dm` files read directly (Dec 2026) | done |
 | M5 | Notebook, command line run, real model test | real model test to do |
 
 ## Outputs
@@ -75,6 +76,15 @@ run reports an error if density looks like it is in another unit (specific gravi
 factor in an imperial project, for example), because tonnage would be wrong. The units used are
 shown at the top of the report. To see an imperial report, run
 `python -m qaqc demo --units imperial --open`.
+
+### Datamine files
+
+Point `block_model` in the settings file at the `.dm` file; there is no need to export it to CSV
+and no Datamine licence is needed. Both the normal (extended precision) and the older single
+precision files can be read. These cases stop with a message asking for a CSV export:
+
+- newer `.dmx` files;
+- files with more than 68 fields (a text column uses one field for every 4 characters).
 
 ## Setup
 
@@ -130,10 +140,10 @@ python -m qaqc run config/my_project.yaml --open
 ```
 
 It prints the errors and warnings, the flagged-block counts and the files written. `--open`
-opens the report when the run finishes. Add `--no-cache` to read the CSV again, and `-v` for
+opens the report when the run finishes. Add `--no-cache` to read the model again, and `-v` for
 detailed progress. `python -m qaqc demo --open` runs everything on a made-up model.
 
-Check how the columns of a block model CSV are recognised (fast; reads only the top):
+Check how the columns of a block model (CSV or `.dm`) are recognised (fast; reads only the top):
 
 ```
 python -m qaqc schema path/to/block_model.csv --config config/project_example.yaml

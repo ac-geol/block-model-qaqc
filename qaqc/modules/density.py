@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from qaqc.config import DEFAULT_DENSITY_RANGE
+from qaqc.domains import domain_labels
 from qaqc.stats import weighted_summary
 from qaqc.units import IMPERIAL, METRIC, measure_units
 
@@ -17,17 +18,10 @@ if TYPE_CHECKING:
     from qaqc.context import AuditContext
 
 MODULE = "density"
-NO_DOMAIN = "(no domain)"
 
 FLAG_TEXT = {
     "FLAG_SG_ANOMALY": "Density is missing, or outside the allowed range for the block's domain",
 }
-
-
-def _domain_labels(ctx: AuditContext) -> np.ndarray:
-    if "domain" not in ctx.bm.columns:
-        return np.full(len(ctx.bm), NO_DOMAIN, dtype=object)
-    return ctx.bm["domain"].astype(object).fillna(NO_DOMAIN).to_numpy()
 
 
 def _check_units(ctx: AuditContext, sg: np.ndarray, outside: np.ndarray) -> None:
@@ -84,7 +78,7 @@ def run(ctx: AuditContext) -> None:
             return
 
         analysed = ctx.analysis_mask
-        dom = _domain_labels(ctx)
+        dom = domain_labels(ctx.bm)
         waste = np.isin(dom, list(cfg.domains.waste_codes))
         checked = analysed & (np.ones_like(waste) if cfg.density.check_waste else ~waste)
         sg = bm["sg"].to_numpy(dtype=np.float64)

@@ -60,7 +60,7 @@ structural:
     generic: [ijk]
     datamine: [ijk]                           # verify
 
-required_structural: [x, y, z, domain]
+required_structural: [x, y, z]  # with no domain, all blocks count as one domain
 
 # --- Elements (token match) ----------------------------------------------------------------------
 # element symbol -> names that mean that element when they appear as a whole word in a column name

@@ -17,10 +17,12 @@ units: metric
 source_software: auto
 
 paths:
-  block_model_csv: ../data/block_model.csv
+  # A CSV export, or a Datamine .dm file as it is. (block_model_csv, the older name of this
+  # setting, still works.)
+  block_model: ../data/block_model.csv
   output_dir: ../qaqc_outputs/
   # A cleaned copy of the block model is saved here so the next run is faster. It is
-  # rebuilt automatically when the CSV or the placeholder settings change.
+  # rebuilt automatically when the model or the placeholder settings change.
   cache_dir: ../.qaqc_cache/
   # Optional YAML file adding your own column names to the built-in lists (same layout as
   # qaqc/aliases.yaml). null = none.

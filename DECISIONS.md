@@ -339,23 +339,31 @@ samples, which have not been supplied yet.
       other system, and when `units` is missing (metric is then assumed);
     - imperial densities are shown to 4 decimals instead of 3.
 
+70. **Datamine `.dm` files are read directly** (your request). `paths: block_model` can point at
+    a `.dm` file or a CSV. The setting was called `block_model_csv`; the old name still works.
+    - Checked against your sample model (written by Leapfrog) and its CSV export: coordinates and block sizes are identical, and grades agree to 0.00000005, which
+      is the rounding in the CSV. The rows are in a different order in the two files.
+    - The values go through the same clean-up and checks as a CSV. An empty Datamine number
+      (-1e30) is counted as empty, not as a placeholder.
+    - Values stored once for the whole model (origin, block counts, block size) are filled in
+      on every row.
+    - A model with a rotation angle (`ANGLE1` to `ANGLE3`) stops, as other rotated models do
+      (decision 26).
+    - Older single precision files are read too. This was checked on one small public file (a
+      drillhole table, which also has a text column).
+    - Not read, with a message asking for a CSV: `.dmx` files, files with more than 68 fields
+      (we have no sample showing how the list continues), and text stored in an unknown way.
+71. **A model with no domain column runs as one domain** (your request). Before, the run stopped.
+    - All blocks are shown together as "(all blocks)". A warning in the report says so and lists
+      the unused columns, in case the domain column has a name the tool does not know.
+    - Waste and air blocks cannot be recognised without domains. Settings for single domains
+      (an element's `domains`, `density: domain_ranges`, `target_wireframe_volumes`) are not
+      used.
+
 ## Open — to settle in a later milestone
 
 - **Header layouts marked "to verify"** (Isatis, Leapfrog, Datamine IJK order) need real
   export samples.
 - **Rotated models** are not supported yet (decision 26).
-- **Next: read Datamine `.dm` block models directly** (raised 26 Dec 2026, agreed 29 Dec 2026).
-  Not started. Waiting for the sample files listed under "Needed first".
-    - Today the tool reads CSV only, so `.dm` models have to be exported to CSV first.
-    - Preferred approach: add a `.dm` reader to the tool, so no Datamine licence is needed to
-      run it. The settings file would point at the `.dm` file in place of the CSV.
-    - Fallback: a script that uses a licensed Studio RM to do the reading (Windows only).
-    - Needed first: a real `.dm` model (to be provided) and a CSV export of the same model, so
-      every value can be compared. Keep both outside this project folder, because the
-      repository is public.
-    - To check when building: the older and the extended precision versions of the file, and
-      values stored once in the file header (such as the model origin) rather than on each row.
-    - Newer `.dmx` files are left out at first. Export those to CSV.
-    - Possible reference: the converter in
-      <https://github.com/matthew-nimmo/mining-ds-toolkit> (written in Go, says it needs no
-      licence). Its code has not been looked at.
+- **Datamine files still to try**: a real `.dm` with text columns saved by Studio, and one with
+  more than 68 fields (see decision 70).

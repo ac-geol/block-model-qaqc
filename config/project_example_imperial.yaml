@@ -22,7 +22,7 @@ project_name: "Example Imperial Project 2026 MRE"
 units: imperial
 
 paths:
-  block_model_csv: ../data/block_model.csv   # the block model export (CSV file)
+  block_model: ../data/block_model.csv       # the block model: a CSV or Datamine .dm file
   output_dir: ../qaqc_outputs/                # the report and other results are written here
 
 # Domain codes that are waste or air. Air blocks are left out of
